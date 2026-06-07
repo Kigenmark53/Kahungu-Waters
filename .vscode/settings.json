@@ -1,0 +1,32 @@
+{
+    "sqltools.connections": [
+        {
+            "mysqlOptions": {
+                "authProtocol": "default",
+                "enableSsl": "Disabled"
+            },
+            "ssh": "Disabled",
+            "previewLimit": 2000,
+            "server": "localhost",
+            "port": 3306,
+            "driver": "MySQL",
+            "name": "kahungu waters",
+            "database": "kahungu_waters",
+            "username": "root"
+        },
+        {
+            "mysqlOptions": {
+                "authProtocol": "default",
+                "enableSsl": "Disabled"
+            },
+            "ssh": "Disabled",
+            "previewLimit": 2000,
+            "server": "localhost",
+            "port": 3306,
+            "driver": "MySQL",
+            "name": "kahungu waters",
+            "database": "kahungu_water_db",
+            "username": "root"
+        }
+    ]
+}
