@@ -1,99 +1,106 @@
-# 💧 Kahungu Water Supplies - Operations Console
+# 💧 Kahungu Water Supplies — Operations & Financial Console
 
-A robust, lightweight utility billing engine and management dashboard designed for **Kahungu Water Supplies**. This system operates without high-overhead ORM caches, executing raw SQL scripts directly against a cloud database instance to handle real-time water telemetry metrics, multi-role staff operations, billing reconciliations, and water leak detection anomalies.
-
----
-
-## 🛠️ Technical Stack Registry
-
-*   **Runtime Environment:** Node.js (v20.x+)
-*   **Database Engine:** Neon Cloud PostgreSQL (Direct Connection via `pg` Native Driver Pool)
-*   **In-Memory Cache Layer:** Redis Cache (Fallback-resilient lookup strategy)
-*   **User Interface:** Single Page Application (SPA) styled with HTML5 and Tailwind CSS (CDN)
-*   **Production Deployment Vector:** Vercel (Serverless Functions Wrapper)
+A deployment-ready utility billing, water telemetry, and financial management platform for **Kahungu Water Supplies**, featuring a modern responsive dashboard, interactive Chart.js analytics, Excel/CSV spreadsheet import, strict Role-Based Access Control (RBAC), and immutable system audit logging.
 
 ---
 
-## 📂 Core Directory Structure
+## ✨ Key Capabilities
+
+- **Modern Responsive UI**: Sidebar-driven SaaS console built with Tailwind CSS, Inter & JetBrains Mono typography, toast notifications, and interactive Chart.js visualizations.
+- **Financial Management & Analytics**:
+  - Track income and expense transactions in KES with filtering, search, and reconciliation locks.
+  - **Spreadsheet Import Wizard (`.xlsx`, `.xls`, `.csv`)**: Drag-and-drop upload, downloadable sample templates, smart automatic column mapping, row-level validation preview, atomic batch import, and Excel/CSV export.
+  - **Interactive Graphs**: Monthly Revenue vs. Expenses & Net Cash Flow, Expense Category Breakdown, Water Consumption & Billing Trends, and Income Sources.
+- **Water Utility Operations & Leak Radar**:
+  - Manage customer accounts, water hardware meters, tiered KES tariff billing (`200` standing + `45/65/85` per unit), historical leak anomaly detection, and automatic syncing of paid invoices into the financial ledger.
+- **Strict Role-Based Access Control (RBAC)**:
+  - **`super_admin` (Super Admin)**: Full system control — the **only** role allowed to manipulate/override data (delete records, void/override invoice statuses, calibrate meter baselines, edit reconciled entries, rollback import batches, manage users/roles) and **view System Logs**.
+  - **`admin` (Admin)**: Can **add** and **edit** operational and financial data (customers, meters, meter readings, invoice payments, transactions, spreadsheet imports). Cannot delete, override/manipulate locked data, manage users, or view system logs.
+  - **`user` (User)**: **Read-only** access to view dashboards, graphs, financial ledger, customers, meters, and invoices.
+- **Deployment Ready**:
+  - Works out of the box locally with embedded PostgreSQL (`@electric-sql/pglite`) and in-memory cache fallback when `DATABASE_URL` / `REDIS_URL` are not configured.
+  - Production-ready for **Vercel** (`vercel.json` + `api/index.js`) with **Neon / Supabase / Standard PostgreSQL** and optional **Redis**, plus automatic idempotent schema initialization (`src/config/schema.sql`).
+
+---
+
+## 📂 Project Structure
 
 ```text
 Kahungu-Waters/
-├── public/                 # Static Frontend UI Assets
-│   ├── index.html          # Core SPA Dashboard Layout
-│   └── app.js              # State Management, Auth Handshakes & DOM Actions
-├── BillingApi.js           # Native PG Express Application Engine & CRUD Routes
-├── vercel.json             # Vercel Deployment Orchestration Mapping Router
-├── package.json            # Application Dependency Manifest
-└── .env                    # Local Infrastructure Environment Credentials
-🚀 Local Quickstart Guide
-1. Provision Infrastructure
-Ensure you have a running local Redis Server (redis-server) and access to your Neon Cloud PostgreSQL instance.
+├── api/
+│   └── index.js                 # Vercel Serverless Function entrypoint
+├── public/
+│   ├── index.html               # Modern SPA Dashboard UI
+│   ├── app.js                   # Frontend state, Chart.js graphs, Import wizard & RBAC UI
+│   └── style.css                # Custom styles & animations
+├── src/
+│   ├── config/
+│   │   ├── db.js                # pg.Pool (prod) / PGlite (local fallback) + auto schema & seed
+│   │   ├── cache.js             # Redis client with automatic in-memory TTL fallback
+│   │   └── schema.sql           # Full PostgreSQL schema
+│   ├── middleware/
+│   │   ├── auth.js              # JWT verification & RBAC role guards
+│   │   └── auditLogger.js       # Persistent audit trail writer
+│   ├── routes/
+│   │   ├── auth.js              # Login, view-only self-registration, session info
+│   │   ├── users.js             # User & RBAC management (Super Admin only)
+│   │   ├── customers.js         # Customer accounts CRUD
+│   │   ├── meters.js            # Water meters CRUD & Super Admin calibration
+│   │   ├── billing.js           # Meter readings, leak radar, invoices & settlements
+│   │   ├── finance.js           # Financial ledger, analytics, spreadsheet import/export
+│   │   └── logs.js              # System audit logs (Super Admin only)
+│   └── app.js                   # Express application factory
+├── tests/
+│   └── api.test.js              # Automated integration & RBAC test suite
+├── BillingApi.js                # Standalone Node server entrypoint
+├── vercel.json                  # Vercel routing & security headers
+├── .env.example                 # Environment variables template
+└── package.json
+```
 
-2. Configure Environment Secrets
-Create a .env file in the root project directory:
+---
 
-Code snippet
-DATABASE_URL=postgresql://user:password@ep-your-project-id.us-east-2.aws.neon.tech/neondb
-JWT_SECRET=your_custom_secure_jwt_signing_key_2026
-REDIS_URL=redis://127.0.0.1:6379
-PORT=3000
-3. Install Dependencies
-Bash
-npm install
-4. Seed Baseline Infrastructure (SQL Setup)
-Connect to your database via Beekeeper Studio or your platform's built-in editor and execute your structural tables setup query schema (users, customers, meters, invoices, payments).
+## 🚀 Local Quickstart
 
-To register your first administrator account profile, dispatch a registration request block via terminal:
+1. **Install dependencies**:
+   ```bash
+   npm install
+   ```
 
-Bash
-curl -X POST http://localhost:3000/api/auth/register \
-  -H "Content-Type: application/json" \
-  -d '{"username": "kigen_admin", "password": "AdminSecure2026", "role": "admin"}'
-5. Fire Up the Development Server
-Bash
-node BillingApi.js
-Open your browser to http://localhost:3000 to access the operations console.
+2. **Configure environment** (optional for local dev — uses embedded PGlite if `DATABASE_URL` is omitted):
+   ```bash
+   cp .env.example .env
+   ```
 
-📑 Core API Routing Tables
-🔐 Authentication Registry
-POST /api/auth/register — Provision user profile records (admin or reader role).
+3. **Run the server**:
+   ```bash
+   npm start
+   ```
+   Open `http://localhost:3000`.
 
-POST /api/auth/login — Verifies encrypted credentials blocks and issues a 24-hour access JWT token.
+4. **Run automated tests**:
+   ```bash
+   npm test
+   ```
 
-👥 Customer Accounts Management (CRUD)
-GET /api/customers — Fetches current client accounts list (All authenticated staff).
+### Default Seeded Accounts (on fresh empty database)
+Set custom bootstrap passwords via `SEED_SUPER_ADMIN_PASSWORD`, `SEED_ADMIN_PASSWORD`, and `SEED_USER_PASSWORD` in `.env` before first run. Defaults:
+- **Super Admin**: `superadmin` / `SuperAdmin@2026!`
+- **Admin**: `admin` / `Admin@2026!`
+- **User (View Only)**: `viewer` / `Viewer@2026!`
 
-POST /api/customers — Provisions a fresh customer record (Admin only).
+---
 
-PUT /api/customers/:id — Overwrites customer information properties (Admin only).
+## ☁️ Deploying to Vercel + Neon PostgreSQL
 
-DELETE /api/customers/:id — Removes customer profile records completely (Admin only).
-
-🎛️ Water Hardware Meters Registry (CRUD)
-GET /api/meters — Fetches active meter inventory hardware map (All authenticated staff).
-
-POST /api/meters — Registers a fresh hardware unit linked to an owner account (Admin only).
-
-PUT /api/meters/:id — Calibrates meter serial labels and baseline balances (Admin only).
-
-DELETE /api/meters/:id — Removes a hardware asset link and purges local Redis caches (Admin only).
-
-📊 Telemetry, Billing & Financial Ledger
-POST /api/meter-reading — Submits a current metric entry. Features tiered tariff KES billing calculations, automatic Redis history snapshot updates, an historical leak warning system radar, and a simulated notification outbox dispatch. (Admin/Reader only).
-
-POST /api/pay-invoice — Registers a manual transaction cash ledger settlement via reference key and updates invoice states to Paid. (Public/All access).
-
-GET /api/admin/invoices — Returns fully audited financial metrics summaries alongside historical data arrays (Admin only).
-
-DELETE /api/invoices/:id — Permanently extracts an invoice line item from the cloud log archives (Admin only).
-
-☁️ Production Deployment (Vercel Integration)
-This project is fully engineered to load on Vercel seamlessly using the provided serverless function layout (vercel.json).
-
-Commit your codebase to GitHub.
-
-Import the project repository into your Vercel Dashboard.
-
-Add your environment configurations (DATABASE_URL, JWT_SECRET) directly under Settings -> Environment Variables.
-
-Click Deploy. Vercel will bundle your static frontend folder and route internal server operations instantly!
+1. Provision a PostgreSQL database (e.g., **Neon**, **Supabase**, or **Vercel Postgres**).
+2. Import this repository into **Vercel**.
+3. Set the following **Environment Variables** in Vercel Project Settings:
+   - `DATABASE_URL` — your PostgreSQL connection string (`?sslmode=require`)
+   - `JWT_SECRET` — a strong random 64-character secret
+   - `NODE_ENV=production`
+   - `DEMO_MODE=false` *(recommended for production so demo quick-fill buttons are hidden)*
+   - *(Optional)* `REDIS_URL` — Upstash/managed Redis URL
+   - *(Optional)* `SEED_SUPER_ADMIN_PASSWORD`, `SEED_ADMIN_PASSWORD`, `SEED_USER_PASSWORD`
+4. Deploy! Vercel serves `public/` directly via CDN, routes `/api/*` through `api/index.js`, and automatically runs the idempotent schema migration & initial bootstrap on first cold start.
+5. Verify deployment health at `https://<your-domain>/api/health`.

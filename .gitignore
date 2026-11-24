@@ -1,5 +1,12 @@
 node_modules
 # Keep environment variables out of version control
 .env
+.env.local
+.env.*.local
+
+# Embedded local Postgres data (used only when DATABASE_URL is unset)
+.local-pgdata
 
 /generated/prisma
+.vercel
+coverage
