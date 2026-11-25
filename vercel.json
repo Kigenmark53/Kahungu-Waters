@@ -1,6 +1,11 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "version": 2,
+  "functions": {
+    "api/index.js": {
+      "includeFiles": "{src/config/schema.sql,public/index.html,node_modules/@electric-sql/pglite/dist/**}"
+    }
+  },
   "rewrites": [
     {
       "source": "/api/(.*)",
