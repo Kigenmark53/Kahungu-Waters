@@ -13,7 +13,7 @@ const upload = multer({
 });
 
 const HEADER_SYNONYMS = {
-    date: ['date', 'transaction_date', 'transaction date', 'trans_date', 'tx_date', 'day', 'posted_date'],
+    date: ['date', 'transaction_date', 'transaction date', 'trans_date', 'tx_date', 'day', 'posted_date', 'month', 'period'],
     type: ['type', 'transaction_type', 'transaction type', 'kind', 'flow', 'entry_type'],
     category: ['category', 'account', 'expense_category', 'income_category', 'group', 'classification'],
     description: ['description', 'details', 'memo', 'narration', 'notes', 'particulars', 'item'],
@@ -21,6 +21,21 @@ const HEADER_SYNONYMS = {
     reference_code: ['reference', 'reference_code', 'ref', 'ref_no', 'receipt', 'txn_ref', 'mpesa_code'],
     payment_method: ['payment_method', 'payment method', 'method', 'channel', 'mode'],
     status: ['status', 'state']
+};
+
+const MATRIX_SYNONYMS = {
+    month: ['month', 'period', 'date', 'month_year'],
+    year: ['year', 'fiscal_year', 'fy'],
+    directSales: ['direct sales', 'direct_sales', 'directsales'],
+    newConnections: ['new connections', 'new_connections', 'newconnections', 'connections'],
+    meterPayment: ['meter payment', 'meter payments', 'meter_payment', 'meter_payments', 'meterpayment']
+};
+
+const MONTH_NAMES = {
+    january: 1, jan: 1, february: 2, feb: 2, march: 3, mar: 3,
+    april: 4, apr: 4, may: 5, june: 6, jun: 6, july: 7, jul: 7,
+    august: 8, aug: 8, september: 9, sep: 9, sept: 9,
+    october: 10, oct: 10, november: 11, nov: 11, december: 12, dec: 12
 };
 
 function detectColumnMapping(headers) {
@@ -36,6 +51,25 @@ function detectColumnMapping(headers) {
     return mapping;
 }
 
+function detectMatrixColumns(headers) {
+    const lowerHeaders = headers.map((h) => String(h).trim().toLowerCase());
+    const find = (syns) => {
+        const idx = lowerHeaders.findIndex((h) => syns.includes(h) || syns.some((s) => h.includes(s)));
+        return idx !== -1 ? headers[idx] : null;
+    };
+    const directSales = find(MATRIX_SYNONYMS.directSales);
+    const newConnections = find(MATRIX_SYNONYMS.newConnections);
+    const meterPayment = find(MATRIX_SYNONYMS.meterPayment);
+    const monthCol = find(MATRIX_SYNONYMS.month);
+    const yearCol = find(MATRIX_SYNONYMS.year);
+
+    const streamCount = [directSales, newConnections, meterPayment].filter(Boolean).length;
+    if (streamCount >= 2 && monthCol) {
+        return { isMatrix: true, monthCol, yearCol, directSales, newConnections, meterPayment };
+    }
+    return { isMatrix: false };
+}
+
 function parseSpreadsheetDate(rawVal) {
     if (rawVal === null || rawVal === undefined || rawVal === '') {
         return null;
@@ -44,25 +78,23 @@ function parseSpreadsheetDate(rawVal) {
         return rawVal.toISOString().slice(0, 10);
     }
     if (typeof rawVal === 'number' && rawVal > 20000 && rawVal < 80000) {
-        // Excel serial date number
         const parsed = XLSX.SSF.parse_date_code(rawVal);
         if (parsed && parsed.y && parsed.m && parsed.d) {
-            const mm = String(parsed.m).padStart(2, '0');
-            const dd = String(parsed.d).padStart(2, '0');
-            return `${parsed.y}-${mm}-${dd}`;
+            return `${parsed.y}-${String(parsed.m).padStart(2, '0')}-${String(parsed.d).padStart(2, '0')}`;
         }
     }
     const str = String(rawVal).trim();
     if (/^\d{4}-\d{2}-\d{2}/.test(str)) {
         return str.slice(0, 10);
     }
-    // Support DD/MM/YYYY or MM/DD/YYYY
+    if (/^\d{4}-\d{2}$/.test(str)) {
+        return `${str}-28`;
+    }
     const slashMatch = str.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
     if (slashMatch) {
         const p1 = parseInt(slashMatch[1], 10);
         const p2 = parseInt(slashMatch[2], 10);
         const yyyy = slashMatch[3];
-        // If first part > 12, definitely DD/MM/YYYY
         const day = p1 > 12 ? p1 : p2 > 12 ? p2 : p1;
         const month = p1 > 12 ? p2 : p2 > 12 ? p1 : p2;
         return `${yyyy}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
@@ -70,6 +102,22 @@ function parseSpreadsheetDate(rawVal) {
     const d = new Date(str);
     if (!Number.isNaN(d.getTime())) {
         return d.toISOString().slice(0, 10);
+    }
+    return null;
+}
+
+function parseMatrixMonthYear(rawMonth, rawYear) {
+    const direct = parseSpreadsheetDate(rawMonth);
+    if (direct) return direct;
+
+    const str = String(rawMonth || '').trim().toLowerCase();
+    const yearInStr = str.match(/\b(20\d{2})\b/);
+    const year = rawYear ? parseInt(String(rawYear).replace(/\D/g, ''), 10) : (yearInStr ? parseInt(yearInStr[1], 10) : new Date().getFullYear());
+
+    for (const [name, num] of Object.entries(MONTH_NAMES)) {
+        if (str.includes(name)) {
+            return `${year}-${String(num).padStart(2, '0')}-28`;
+        }
     }
     return null;
 }
@@ -90,7 +138,9 @@ function parseAmount(rawVal) {
         return Number.isFinite(rawVal) ? Math.round(rawVal * 100) / 100 : null;
     }
     if (rawVal === null || rawVal === undefined) return null;
-    const cleaned = String(rawVal).replace(/[^0-9.\-]/g, '');
+    const str = String(rawVal).trim();
+    if (!str || str === '—' || str === '-' || str.toLowerCase() === 'pending') return 0;
+    const cleaned = str.replace(/[^0-9.\-]/g, '');
     if (!cleaned) return null;
     const num = parseFloat(cleaned);
     return Number.isFinite(num) ? Math.round(num * 100) / 100 : null;
@@ -111,12 +161,73 @@ function parseWorkbookBuffer(buffer) {
     return { sheetName: firstSheetName, headers, rows };
 }
 
-function mapAndValidateRows(rawRows, mapping, userRole) {
+function mapAndValidateMatrixRows(rawRows, matrixInfo, userRole) {
+    const validRows = [];
+    const errors = [];
+    let activeYear = new Date().getFullYear();
+
+    rawRows.forEach((raw, idx) => {
+        const rowNumber = idx + 2;
+        const monthVal = String(raw[matrixInfo.monthCol] || '').trim();
+        if (!monthVal) return;
+
+        // Skip summary total rows (e.g. "2023 Total", "Total", "2026 Total (YTD)")
+        if (/total/i.test(monthVal)) {
+            const yrMatch = monthVal.match(/\b(20\d{2})\b/);
+            if (yrMatch) activeYear = parseInt(yrMatch[1], 10) + 1;
+            return;
+        }
+
+        const yearVal = matrixInfo.yearCol ? raw[matrixInfo.yearCol] : activeYear;
+        const parsedDate = parseMatrixMonthYear(monthVal, yearVal);
+        if (!parsedDate) {
+            errors.push({ rowNumber, issues: [`Unrecognized month "${monthVal}"`], raw });
+            return;
+        }
+        const ym = parsedDate.slice(0, 7);
+
+        const streams = [
+            { col: matrixInfo.meterPayment, category: 'Meter Payments', prefix: 'MTR', method: 'M-Pesa' },
+            { col: matrixInfo.newConnections, category: 'New Connections', prefix: 'CON', method: 'M-Pesa' },
+            { col: matrixInfo.directSales, category: 'Direct Sales', prefix: 'DIR', method: 'Cash' }
+        ];
+
+        for (const s of streams) {
+            if (!s.col) continue;
+            const amt = parseAmount(raw[s.col]);
+            if (amt && amt > 0) {
+                validRows.push({
+                    rowNumber,
+                    transaction_date: parsedDate,
+                    type: 'income',
+                    category: s.category,
+                    description: `${s.category} monthly collections (${monthVal} ${ym.slice(0, 4)})`,
+                    amount: amt,
+                    reference_code: `${s.prefix}-${ym}`,
+                    payment_method: s.method,
+                    status: userRole === 'super_admin' ? 'Reconciled' : 'Completed'
+                });
+            }
+        }
+    });
+
+    return { validRows, errors };
+}
+
+function mapAndValidateRows(rawRows, mapping, userRole, headers = []) {
+    // Check if spreadsheet is a Kahungu multi-stream monthly matrix
+    if (headers.length > 0) {
+        const matrixInfo = detectMatrixColumns(headers);
+        if (matrixInfo.isMatrix) {
+            return { ...mapAndValidateMatrixRows(rawRows, matrixInfo, userRole), detectedFormat: 'kahungu_monthly_matrix' };
+        }
+    }
+
     const validRows = [];
     const errors = [];
 
     rawRows.forEach((raw, idx) => {
-        const rowNumber = idx + 2; // 1-indexed + header
+        const rowNumber = idx + 2;
         const rawDate = mapping.date ? raw[mapping.date] : raw.date;
         const rawType = mapping.type ? raw[mapping.type] : raw.type;
         const rawCategory = mapping.category ? raw[mapping.category] : raw.category;
@@ -146,7 +257,7 @@ function mapAndValidateRows(rawRows, mapping, userRole) {
             status = 'Completed';
         }
         if (status === 'Reconciled' && userRole !== 'super_admin') {
-            status = 'Completed'; // Only Super Admin can mark records Reconciled
+            status = 'Completed';
         }
 
         if (rowIssues.length > 0) {
@@ -156,7 +267,7 @@ function mapAndValidateRows(rawRows, mapping, userRole) {
                 rowNumber,
                 transaction_date: parsedDate,
                 type: parsedType,
-                category: String(rawCategory || (parsedType === 'income' ? 'Water Billing' : 'Operations')).trim(),
+                category: String(rawCategory || (parsedType === 'income' ? 'Meter Payments' : 'Operations')).trim(),
                 description,
                 amount: Math.abs(parsedAmount),
                 reference_code: String(rawRef || '').trim(),
@@ -166,7 +277,7 @@ function mapAndValidateRows(rawRows, mapping, userRole) {
         }
     });
 
-    return { validRows, errors };
+    return { validRows, errors, detectedFormat: 'standard_ledger' };
 }
 
 // =========================================================================
@@ -174,7 +285,7 @@ function mapAndValidateRows(rawRows, mapping, userRole) {
 // =========================================================================
 
 router.get('/transactions', authenticateToken, authorizeRoles('super_admin', 'admin', 'user'), async (req, res) => {
-    const { type, category, status, startDate, endDate, search } = req.query;
+    const { type, category, status, startDate, endDate, year, search } = req.query;
     const conditions = [];
     const params = [];
 
@@ -189,6 +300,10 @@ router.get('/transactions', authenticateToken, authorizeRoles('super_admin', 'ad
     if (status && status !== 'all') {
         params.push(status);
         conditions.push(`status = $${params.length}`);
+    }
+    if (year && year !== 'all' && /^\d{4}$/.test(year)) {
+        params.push(parseInt(year, 10));
+        conditions.push(`EXTRACT(YEAR FROM transaction_date) = $${params.length}`);
     }
     if (startDate) {
         params.push(startDate);
@@ -216,51 +331,87 @@ router.get('/transactions', authenticateToken, authorizeRoles('super_admin', 'ad
 });
 
 router.get('/analytics', authenticateToken, authorizeRoles('super_admin', 'admin', 'user'), async (req, res) => {
-    const { months = 12 } = req.query;
-    const monthWindow = Math.min(Math.max(parseInt(months, 10) || 12, 1), 36);
+    const { year = 'all' } = req.query;
+    const hasYearFilter = year && year !== 'all' && /^\d{4}$/.test(String(year));
+    const filterYear = hasYearFilter ? parseInt(year, 10) : null;
+
+    const yearWhere = hasYearFilter ? 'WHERE EXTRACT(YEAR FROM transaction_date) = $1' : '';
+    const yearParams = hasYearFilter ? [filterYear] : [];
 
     try {
-        const [kpiRes, monthlyRes, expenseCatRes, incomeCatRes, methodRes, invoiceWaterRes, opsRes] = await Promise.all([
-            db.query(`
-                SELECT
+        const [kpiRes, monthlyRes, annualRes, quarterlyRes, expenseCatRes, incomeCatRes, methodRes, invoiceWaterRes, opsRes] = await Promise.all([
+            db.query(
+                `SELECT
                     COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0)::numeric(14,2) AS total_income,
                     COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0)::numeric(14,2) AS total_expense,
-                    COALESCE(SUM(CASE WHEN type = 'income' AND DATE_TRUNC('month', transaction_date) = DATE_TRUNC('month', CURRENT_DATE) THEN amount ELSE 0 END), 0)::numeric(14,2) AS current_month_income,
-                    COALESCE(SUM(CASE WHEN type = 'expense' AND DATE_TRUNC('month', transaction_date) = DATE_TRUNC('month', CURRENT_DATE) THEN amount ELSE 0 END), 0)::numeric(14,2) AS current_month_expense,
+                    COALESCE(SUM(CASE WHEN type = 'income' AND category IN ('Meter Payments', 'Water Billing') THEN amount ELSE 0 END), 0)::numeric(14,2) AS meter_payments_total,
+                    COALESCE(SUM(CASE WHEN type = 'income' AND category = 'New Connections' THEN amount ELSE 0 END), 0)::numeric(14,2) AS new_connections_total,
+                    COALESCE(SUM(CASE WHEN type = 'income' AND category = 'Direct Sales' THEN amount ELSE 0 END), 0)::numeric(14,2) AS direct_sales_total,
                     COUNT(*)::int AS transaction_count
-                FROM financial_transactions
-            `),
+                FROM financial_transactions ${yearWhere}`,
+                yearParams
+            ),
             db.query(
                 `SELECT
                     TO_CHAR(DATE_TRUNC('month', transaction_date), 'YYYY-MM') AS month,
                     COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0)::numeric(14,2) AS income,
-                    COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0)::numeric(14,2) AS expense
-                 FROM financial_transactions
-                 WHERE transaction_date >= (DATE_TRUNC('month', CURRENT_DATE) - ($1 || ' months')::interval)
+                    COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0)::numeric(14,2) AS expense,
+                    COALESCE(SUM(CASE WHEN type = 'income' AND category IN ('Meter Payments', 'Water Billing') THEN amount ELSE 0 END), 0)::numeric(14,2) AS meter_payments,
+                    COALESCE(SUM(CASE WHEN type = 'income' AND category = 'New Connections' THEN amount ELSE 0 END), 0)::numeric(14,2) AS new_connections,
+                    COALESCE(SUM(CASE WHEN type = 'income' AND category = 'Direct Sales' THEN amount ELSE 0 END), 0)::numeric(14,2) AS direct_sales
+                 FROM financial_transactions ${yearWhere}
                  GROUP BY DATE_TRUNC('month', transaction_date)
                  ORDER BY DATE_TRUNC('month', transaction_date) ASC`,
-                [monthWindow - 1]
+                yearParams
             ),
             db.query(`
-                SELECT category, COALESCE(SUM(amount), 0)::numeric(14,2) AS total
+                SELECT
+                    EXTRACT(YEAR FROM transaction_date)::int AS year,
+                    COALESCE(SUM(CASE WHEN type = 'income' AND category = 'Direct Sales' THEN amount ELSE 0 END), 0)::numeric(14,2) AS direct_sales,
+                    COALESCE(SUM(CASE WHEN type = 'income' AND category = 'New Connections' THEN amount ELSE 0 END), 0)::numeric(14,2) AS new_connections,
+                    COALESCE(SUM(CASE WHEN type = 'income' AND category IN ('Meter Payments', 'Water Billing') THEN amount ELSE 0 END), 0)::numeric(14,2) AS meter_payments,
+                    COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0)::numeric(14,2) AS total_income,
+                    COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0)::numeric(14,2) AS total_expense
                 FROM financial_transactions
-                WHERE type = 'expense'
-                GROUP BY category
-                ORDER BY total DESC
+                GROUP BY EXTRACT(YEAR FROM transaction_date)
+                ORDER BY year ASC
             `),
-            db.query(`
-                SELECT category, COALESCE(SUM(amount), 0)::numeric(14,2) AS total
-                FROM financial_transactions
-                WHERE type = 'income'
-                GROUP BY category
-                ORDER BY total DESC
-            `),
-            db.query(`
-                SELECT payment_method AS method, COUNT(*)::int AS count, COALESCE(SUM(amount), 0)::numeric(14,2) AS total
-                FROM financial_transactions
-                GROUP BY payment_method
-                ORDER BY total DESC
-            `),
+            db.query(
+                `SELECT
+                    EXTRACT(YEAR FROM transaction_date)::int AS yr,
+                    EXTRACT(QUARTER FROM transaction_date)::int AS qtr,
+                    COALESCE(SUM(CASE WHEN type = 'income' AND category = 'Direct Sales' THEN amount ELSE 0 END), 0)::numeric(14,2) AS direct_sales,
+                    COALESCE(SUM(CASE WHEN type = 'income' AND category = 'New Connections' THEN amount ELSE 0 END), 0)::numeric(14,2) AS new_connections,
+                    COALESCE(SUM(CASE WHEN type = 'income' AND category IN ('Meter Payments', 'Water Billing') THEN amount ELSE 0 END), 0)::numeric(14,2) AS meter_payments,
+                    COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0)::numeric(14,2) AS total_income
+                 FROM financial_transactions ${yearWhere}
+                 GROUP BY EXTRACT(YEAR FROM transaction_date), EXTRACT(QUARTER FROM transaction_date)
+                 ORDER BY yr ASC, qtr ASC`,
+                yearParams
+            ),
+            db.query(
+                `SELECT category, COALESCE(SUM(amount), 0)::numeric(14,2) AS total
+                 FROM financial_transactions
+                 ${hasYearFilter ? `${yearWhere} AND type = 'expense'` : "WHERE type = 'expense'"}
+                 GROUP BY category
+                 ORDER BY total DESC`,
+                yearParams
+            ),
+            db.query(
+                `SELECT category, COALESCE(SUM(amount), 0)::numeric(14,2) AS total
+                 FROM financial_transactions
+                 ${hasYearFilter ? `${yearWhere} AND type = 'income'` : "WHERE type = 'income'"}
+                 GROUP BY category
+                 ORDER BY total DESC`,
+                yearParams
+            ),
+            db.query(
+                `SELECT payment_method AS method, COUNT(*)::int AS count, COALESCE(SUM(amount), 0)::numeric(14,2) AS total
+                 FROM financial_transactions ${yearWhere}
+                 GROUP BY payment_method
+                 ORDER BY total DESC`,
+                yearParams
+            ),
             db.query(`
                 SELECT
                     TO_CHAR(DATE_TRUNC('month', created_at), 'YYYY-MM') AS month,
@@ -286,25 +437,73 @@ router.get('/analytics', authenticateToken, authorizeRoles('super_admin', 'admin
         const netBalance = Math.round((totalIncome - totalExpense) * 100) / 100;
         const profitMargin = totalIncome > 0 ? Math.round(((totalIncome - totalExpense) / totalIncome) * 1000) / 10 : 0;
 
+        const annualRows = annualRes.rows.map((r, idx, arr) => {
+            const total = parseFloat(r.total_income);
+            const expense = parseFloat(r.total_expense);
+            const prevTotal = idx > 0 ? parseFloat(arr[idx - 1].total_income) : null;
+            const yoyChange = prevTotal && prevTotal > 0 ? Math.round(((total - prevTotal) / prevTotal) * 1000) / 10 : null;
+            return {
+                year: r.year,
+                directSales: parseFloat(r.direct_sales),
+                newConnections: parseFloat(r.new_connections),
+                meterPayments: parseFloat(r.meter_payments),
+                totalIncome: total,
+                totalExpense: expense,
+                net: Math.round((total - expense) * 100) / 100,
+                yoyChange
+            };
+        });
+
+        const meterPayTotal = parseFloat(kpi.meter_payments_total);
+        const newConnTotal = parseFloat(kpi.new_connections_total);
+        const directSalesTotal = parseFloat(kpi.direct_sales_total);
+        const otherIncomeTotal = Math.max(0, Math.round((totalIncome - (meterPayTotal + newConnTotal + directSalesTotal)) * 100) / 100);
+
+        const revenueMix = [
+            { stream: 'Meter Payments', total: meterPayTotal, share: totalIncome > 0 ? Math.round((meterPayTotal / totalIncome) * 1000) / 10 : 0 },
+            { stream: 'New Connections', total: newConnTotal, share: totalIncome > 0 ? Math.round((newConnTotal / totalIncome) * 1000) / 10 : 0 },
+            { stream: 'Direct Sales', total: directSalesTotal, share: totalIncome > 0 ? Math.round((directSalesTotal / totalIncome) * 1000) / 10 : 0 }
+        ];
+        if (otherIncomeTotal > 0) {
+            revenueMix.push({
+                stream: 'Other Revenue',
+                total: otherIncomeTotal,
+                share: totalIncome > 0 ? Math.round((otherIncomeTotal / totalIncome) * 1000) / 10 : 0
+            });
+        }
+
         res.json({
             kpis: {
                 totalIncome,
                 totalExpense,
                 netBalance,
                 profitMargin,
-                currentMonthIncome: parseFloat(kpi.current_month_income),
-                currentMonthExpense: parseFloat(kpi.current_month_expense),
+                meterPaymentsTotal: meterPayTotal,
+                newConnectionsTotal: newConnTotal,
+                directSalesTotal,
                 transactionCount: kpi.transaction_count,
                 activeCustomers: opsRes.rows[0].active_customers,
                 activeMeters: opsRes.rows[0].active_meters,
                 unpaidReceivables: parseFloat(opsRes.rows[0].unpaid_receivables),
                 leakAlerts: opsRes.rows[0].leak_alerts
             },
+            revenueMix,
+            annualSummary: annualRows,
+            quarterlySeries: quarterlyRes.rows.map((r) => ({
+                quarter: `Q${r.qtr} ${r.yr}`,
+                directSales: parseFloat(r.direct_sales),
+                newConnections: parseFloat(r.new_connections),
+                meterPayments: parseFloat(r.meter_payments),
+                total: parseFloat(r.total_income)
+            })),
             monthlySeries: monthlyRes.rows.map((r) => ({
                 month: r.month,
                 income: parseFloat(r.income),
                 expense: parseFloat(r.expense),
-                net: Math.round((parseFloat(r.income) - parseFloat(r.expense)) * 100) / 100
+                net: Math.round((parseFloat(r.income) - parseFloat(r.expense)) * 100) / 100,
+                meterPayments: parseFloat(r.meter_payments),
+                newConnections: parseFloat(r.new_connections),
+                directSales: parseFloat(r.direct_sales)
             })),
             expenseByCategory: expenseCatRes.rows.map((r) => ({ category: r.category, total: parseFloat(r.total) })),
             incomeByCategory: incomeCatRes.rows.map((r) => ({ category: r.category, total: parseFloat(r.total) })),
@@ -405,7 +604,6 @@ router.put('/transactions/:id', authenticateToken, authorizeRoles('super_admin',
         }
         const existing = existingRes.rows[0];
 
-        // Manipulating reconciled or auto-generated ledger entries is Super Admin ONLY
         if ((existing.status === 'Reconciled' || existing.source === 'billing_payment') && req.user.role !== 'super_admin') {
             await logAuditEvent({
                 req,
@@ -508,38 +706,45 @@ router.delete('/transactions/:id', authenticateToken, authorizeRoles('super_admi
 
 router.get('/template', authenticateToken, authorizeRoles('super_admin', 'admin', 'user'), (req, res) => {
     const format = req.query.format === 'csv' ? 'csv' : 'xlsx';
-    const sampleRows = [
-        {
-            Date: '2026-11-01',
-            Type: 'Income',
-            Category: 'Water Billing',
-            Description: 'Zone B Monthly Meter Collections',
-            Amount: 78500,
-            Reference: 'MPESA-NOV01',
-            'Payment Method': 'M-Pesa',
-            Status: 'Completed'
-        },
-        {
-            Date: '2026-11-03',
-            Type: 'Expense',
-            Category: 'Electricity & Pumping',
-            Description: 'Main Borehole Pump Electricity Tariff',
-            Amount: 32400,
-            Reference: 'KPLC-NOV03',
-            'Payment Method': 'Bank Transfer',
-            Status: 'Completed'
-        },
-        {
-            Date: '2026-11-05',
-            Type: 'Expense',
-            Category: 'Maintenance & Repairs',
-            Description: 'Distribution Valve Replacement',
-            Amount: 14500,
-            Reference: 'MNT-NOV05',
-            'Payment Method': 'Cash',
-            Status: 'Completed'
-        }
-    ];
+    const templateType = req.query.template === 'matrix' ? 'matrix' : 'ledger';
+
+    const sampleRows = templateType === 'matrix'
+        ? [
+            { Month: 'September 2026', 'Direct Sales': 12500, 'New Connections': 15000, 'Meter Payment': 108400 },
+            { Month: 'October 2026', 'Direct Sales': 9800, 'New Connections': 22000, 'Meter Payment': 114200 }
+        ]
+        : [
+            {
+                Date: '2026-09-28',
+                Type: 'Income',
+                Category: 'Meter Payments',
+                Description: 'September recurring meter billing collections',
+                Amount: 108400,
+                Reference: 'MTR-2026-09',
+                'Payment Method': 'M-Pesa',
+                Status: 'Completed'
+            },
+            {
+                Date: '2026-09-28',
+                Type: 'Income',
+                Category: 'New Connections',
+                Description: 'New subscriber connection fees',
+                Amount: 15000,
+                Reference: 'CON-2026-09',
+                'Payment Method': 'M-Pesa',
+                Status: 'Completed'
+            },
+            {
+                Date: '2026-09-28',
+                Type: 'Expense',
+                Category: 'Electricity & Pumping',
+                Description: 'Borehole pump grid power bill',
+                Amount: 38200,
+                Reference: 'KPLC-2609',
+                'Payment Method': 'Bank Transfer',
+                Status: 'Completed'
+            }
+        ];
 
     const wb = XLSX.utils.book_new();
     const ws = XLSX.utils.json_to_sheet(sampleRows);
@@ -548,13 +753,13 @@ router.get('/template', authenticateToken, authorizeRoles('super_admin', 'admin'
     if (format === 'csv') {
         const csv = XLSX.utils.sheet_to_csv(ws);
         res.setHeader('Content-Type', 'text/csv');
-        res.setHeader('Content-Disposition', 'attachment; filename="kahungu_finance_template.csv"');
+        res.setHeader('Content-Disposition', `attachment; filename="kahungu_${templateType}_template.csv"`);
         return res.send(csv);
     }
 
     const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    res.setHeader('Content-Disposition', 'attachment; filename="kahungu_finance_template.xlsx"');
+    res.setHeader('Content-Disposition', `attachment; filename="kahungu_${templateType}_template.xlsx"`);
     return res.send(buf);
 });
 
@@ -616,7 +821,7 @@ router.post('/import/preview', authenticateToken, authorizeRoles('super_admin', 
             }
         }
         const mapping = customMapping || detectColumnMapping(headers);
-        const { validRows, errors } = mapAndValidateRows(rows, mapping, req.user.role);
+        const { validRows, errors, detectedFormat } = mapAndValidateRows(rows, mapping, req.user.role, customMapping ? [] : headers);
 
         const totalIncome = validRows.filter((r) => r.type === 'income').reduce((sum, r) => sum + r.amount, 0);
         const totalExpense = validRows.filter((r) => r.type === 'expense').reduce((sum, r) => sum + r.amount, 0);
@@ -624,6 +829,7 @@ router.post('/import/preview', authenticateToken, authorizeRoles('super_admin', 
         res.json({
             filename: req.file.originalname,
             sheetName,
+            detectedFormat,
             headers,
             mapping,
             totalRows: rows.length,
@@ -631,8 +837,7 @@ router.post('/import/preview', authenticateToken, authorizeRoles('super_admin', 
             errorCount: errors.length,
             totalIncome: Math.round(totalIncome * 100) / 100,
             totalExpense: Math.round(totalExpense * 100) / 100,
-            previewRows: validRows.slice(0, 100),
-            rawRows: rows.slice(0, 500),
+            previewRows: validRows.slice(0, 150),
             errors: errors.slice(0, 50)
         });
     } catch (err) {
@@ -649,7 +854,7 @@ router.post('/import', authenticateToken, authorizeRoles('super_admin', 'admin')
             filename = req.file.originalname;
             const { headers, rows } = parseWorkbookBuffer(req.file.buffer);
             let customMapping = null;
-            if (req.body?.mapping) {
+            if (req.body?.mapping && req.body.mapping !== '{}') {
                 try {
                     customMapping = JSON.parse(req.body.mapping);
                 } catch {
@@ -657,7 +862,7 @@ router.post('/import', authenticateToken, authorizeRoles('super_admin', 'admin')
                 }
             }
             const mapping = customMapping || detectColumnMapping(headers);
-            const { validRows, errors } = mapAndValidateRows(rows, mapping, req.user.role);
+            const { validRows, errors } = mapAndValidateRows(rows, mapping, req.user.role, customMapping ? [] : headers);
             if (validRows.length === 0) {
                 return res.status(400).json({
                     error: 'No valid financial rows found in spreadsheet.',
@@ -753,7 +958,6 @@ router.get('/imports', authenticateToken, authorizeRoles('super_admin', 'admin',
     }
 });
 
-// Rollback / delete an import batch -> Super Admin ONLY
 router.delete('/imports/:batchId', authenticateToken, authorizeRoles('super_admin'), async (req, res) => {
     const batchId = parseInt(req.params.batchId, 10);
     try {
@@ -762,7 +966,6 @@ router.delete('/imports/:batchId', authenticateToken, authorizeRoles('super_admi
             return res.status(404).json({ error: 'Import batch not found.' });
         }
 
-        // ON DELETE CASCADE automatically removes associated financial_transactions
         await db.query('DELETE FROM import_batches WHERE batch_id = $1', [batchId]);
 
         await logAuditEvent({

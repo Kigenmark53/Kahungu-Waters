@@ -1,5 +1,5 @@
 /* =========================================================================
- * Kahungu Water Supplies — Modern SPA Console
+ * Kahungu Water Supplies — Unified Responsive SPA Console
  * ========================================================================= */
 
 const state = {
@@ -25,7 +25,7 @@ const state = {
 };
 
 // =========================================================================
-// UTILITIES (XSS escaping, formatting, toast notifications)
+// UTILITIES
 // =========================================================================
 
 function esc(str) {
@@ -238,14 +238,17 @@ function enterApp(user, permissions) {
 
     document.getElementById('sidebar-username').textContent = user.fullName || user.username;
     const rolePill = document.getElementById('sidebar-role-pill');
+    const mobileBadge = document.getElementById('mobile-role-badge');
     const roleMap = {
         super_admin: { label: 'SUPER ADMIN', cls: 'bg-purple-500/20 text-purple-300 border border-purple-400/30' },
         admin: { label: 'ADMIN', cls: 'bg-sky-500/20 text-sky-300 border border-sky-400/30' },
-        user: { label: 'USER (VIEW ONLY)', cls: 'bg-slate-600/40 text-slate-300 border border-slate-500/40' }
+        user: { label: 'USER (VIEW)', cls: 'bg-slate-600/40 text-slate-300 border border-slate-500/40' }
     };
     const roleStyle = roleMap[user.role] || roleMap.user;
     rolePill.textContent = roleStyle.label;
     rolePill.className = `inline-block mt-1 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${roleStyle.cls}`;
+    mobileBadge.textContent = roleStyle.label;
+    mobileBadge.className = `lg:hidden text-[10px] font-bold uppercase tracking-wider px-2 py-1 rounded-full ${roleStyle.cls}`;
 
     applyRbacUiState();
     switchView('overview');
@@ -254,7 +257,6 @@ function enterApp(user, permissions) {
 function applyRbacUiState() {
     const { canAdd, canViewLogs, canManageUsers } = state.permissions;
 
-    // Super Admin exclusive navigation
     const superNav = document.getElementById('superadmin-nav-section');
     if (canViewLogs || canManageUsers) {
         superNav.classList.remove('hidden');
@@ -262,7 +264,6 @@ function applyRbacUiState() {
         superNav.classList.add('hidden');
     }
 
-    // View-only indicator
     const readonlyBanner = document.getElementById('readonly-banner');
     if (!canAdd) {
         readonlyBanner.classList.remove('hidden');
@@ -272,7 +273,6 @@ function applyRbacUiState() {
         readonlyBanner.classList.remove('flex');
     }
 
-    // Toggle elements marked with data-perm="add"
     document.querySelectorAll('[data-perm="add"]').forEach((el) => {
         if (canAdd) el.classList.remove('hidden');
         else el.classList.add('hidden');
@@ -284,9 +284,9 @@ function applyRbacUiState() {
 // =========================================================================
 
 const VIEW_META = {
-    overview: { title: 'Overview & Analytics', subtitle: 'Real-time financial graphs and water utility performance' },
-    finance: { title: 'Financial Management', subtitle: 'Manage ledger transactions, import spreadsheets & export reports' },
-    operations: { title: 'Water Operations', subtitle: 'Subscribers, meter hardware registry & leak detection telemetry' },
+    overview: { title: 'Overview & Analytics', subtitle: 'Revenue mix (2023–2026), cash flow & leak radar' },
+    finance: { title: 'Financial Management', subtitle: 'Manage ledger entries, import Excel/CSV & export reports' },
+    operations: { title: 'Water Operations', subtitle: 'Subscribers, meter hardware registry & leak telemetry' },
     invoices: { title: 'Invoices & Billing', subtitle: 'Billed utility statements and cash collection settlements' },
     logs: { title: 'System Audit Logs', subtitle: 'Tamper-evident security & data manipulation trail (Super Admin)' },
     users: { title: 'Users & RBAC Control', subtitle: 'Provision staff accounts and assign permission roles' }
@@ -322,6 +322,13 @@ function switchView(viewName) {
         btn.className = active
             ? 'nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold bg-sky-600 text-white shadow-sm transition'
             : 'nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition';
+    });
+
+    document.querySelectorAll('.mobile-nav-item').forEach((btn) => {
+        const active = btn.dataset.nav === viewName;
+        btn.className = active
+            ? 'mobile-nav-item flex flex-col items-center justify-center gap-1 text-[10px] font-bold text-sky-400'
+            : 'mobile-nav-item flex flex-col items-center justify-center gap-1 text-[10px] font-medium text-slate-400 hover:text-slate-200';
     });
 
     const meta = VIEW_META[viewName] || VIEW_META.overview;
@@ -366,24 +373,36 @@ async function refreshAllData(notify = false) {
 // =========================================================================
 
 async function loadFinanceAnalytics() {
-    const months = document.getElementById('chart-months-filter')?.value || 12;
+    const year = document.getElementById('overview-year-filter')?.value || 'all';
     try {
-        const data = await apiFetch(`/api/finance/analytics?months=${months}`);
+        const data = await apiFetch(`/api/finance/analytics?year=${encodeURIComponent(year)}`);
         const { kpis } = data;
 
         document.getElementById('kpi-total-income').textContent = formatKES(kpis.totalIncome);
-        document.getElementById('kpi-month-income').textContent = `This month: ${formatKES(kpis.currentMonthIncome)}`;
+        const meterSharePct = kpis.totalIncome > 0 ? Math.round((kpis.meterPaymentsTotal / kpis.totalIncome) * 1000) / 10 : 0;
+        document.getElementById('kpi-meter-share').textContent = `Meter Payments: ${formatKES(kpis.meterPaymentsTotal)} (${meterSharePct}%)`;
         document.getElementById('kpi-total-expense').textContent = formatKES(kpis.totalExpense);
-        document.getElementById('kpi-month-expense').textContent = `This month: ${formatKES(kpis.currentMonthExpense)}`;
+        document.getElementById('kpi-tx-count').textContent = `${kpis.transactionCount} ledger entries`;
         document.getElementById('kpi-net-balance').textContent = formatKES(kpis.netBalance);
         document.getElementById('kpi-profit-margin').textContent = `Operating Margin: ${kpis.profitMargin}%`;
         document.getElementById('kpi-unpaid').textContent = formatKES(kpis.unpaidReceivables);
-        document.getElementById('kpi-ops-summary').textContent = `${kpis.activeMeters} Active Meters • ${kpis.leakAlerts} Leak Alerts`;
+        document.getElementById('kpi-ops-summary').textContent = `${kpis.activeMeters} Meters • ${kpis.leakAlerts} Leak Alert${kpis.leakAlerts === 1 ? '' : 's'}`;
+
+        const leakBanner = document.getElementById('overview-leak-banner');
+        if (kpis.leakAlerts > 0) {
+            leakBanner.classList.remove('hidden');
+            document.getElementById('overview-leak-title').textContent = `Water Leakage Radar: ${kpis.leakAlerts} Anomaly Alert${kpis.leakAlerts === 1 ? '' : 's'} Active`;
+            document.getElementById('overview-leak-desc').textContent = `Consumption >= 2x historical cycle average detected. Inspect flagged invoices and verify meter lines.`;
+        } else {
+            leakBanner.classList.add('hidden');
+        }
 
         renderCashflowChart(data.monthlySeries);
+        renderRevenueMixChart(data.revenueMix);
+        renderQuarterlyChart(data.quarterlySeries);
         renderExpenseCategoryChart(data.expenseByCategory);
         renderWaterTrendChart(data.waterConsumptionSeries);
-        renderIncomeCategoryChart(data.incomeByCategory);
+        renderAnnualSummaryTable(data.annualSummary);
     } catch (err) {
         showToast(err.message, 'error');
     }
@@ -405,26 +424,35 @@ function renderCashflowChart(series) {
             labels: series.map((s) => s.month),
             datasets: [
                 {
-                    label: 'Income (KES)',
-                    data: series.map((s) => s.income),
-                    backgroundColor: 'rgba(16, 185, 129, 0.85)',
-                    borderRadius: 6
+                    label: 'Meter Payments',
+                    data: series.map((s) => s.meterPayments),
+                    backgroundColor: 'rgba(2, 132, 199, 0.88)',
+                    stack: 'inflow',
+                    borderRadius: 3
                 },
                 {
-                    label: 'Expenses (KES)',
-                    data: series.map((s) => s.expense),
-                    backgroundColor: 'rgba(244, 63, 94, 0.8)',
-                    borderRadius: 6
+                    label: 'New Connections',
+                    data: series.map((s) => s.newConnections),
+                    backgroundColor: 'rgba(16, 185, 129, 0.85)',
+                    stack: 'inflow',
+                    borderRadius: 3
+                },
+                {
+                    label: 'Direct Sales',
+                    data: series.map((s) => s.directSales),
+                    backgroundColor: 'rgba(245, 158, 11, 0.85)',
+                    stack: 'inflow',
+                    borderRadius: 3
                 },
                 {
                     type: 'line',
-                    label: 'Net Cash Flow',
-                    data: series.map((s) => s.net),
-                    borderColor: '#0284c7',
-                    backgroundColor: 'rgba(2, 132, 199, 0.12)',
-                    borderWidth: 2.5,
-                    tension: 0.35,
-                    pointRadius: 3
+                    label: 'Expenses',
+                    data: series.map((s) => s.expense),
+                    borderColor: '#f43f5e',
+                    backgroundColor: 'rgba(244, 63, 94, 0.1)',
+                    borderWidth: 2,
+                    tension: 0.3,
+                    pointRadius: 2
                 }
             ]
         },
@@ -432,12 +460,81 @@ function renderCashflowChart(series) {
             responsive: true,
             maintainAspectRatio: false,
             interaction: { mode: 'index', intersect: false },
-            plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } } },
+            plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 11 } } } },
             scales: {
+                x: { stacked: true, ticks: { maxRotation: 45, font: { size: 10 } } },
                 y: {
+                    stacked: true,
                     beginAtZero: true,
-                    ticks: { callback: (v) => `KES ${Number(v).toLocaleString()}` }
+                    ticks: { callback: (v) => `${Math.round(v / 1000)}k` }
                 }
+            }
+        }
+    });
+}
+
+function renderRevenueMixChart(mix) {
+    destroyChart('revenueMix');
+    const ctx = document.getElementById('chart-revenue-mix');
+    const colors = ['#0284c7', '#10b981', '#f59e0b', '#8b5cf6'];
+    state.charts.revenueMix = new Chart(ctx, {
+        type: 'doughnut',
+        data: {
+            labels: mix.map((m) => `${m.stream} (${m.share}%)`),
+            datasets: [{
+                data: mix.map((m) => m.total),
+                backgroundColor: colors,
+                borderWidth: 2,
+                borderColor: '#ffffff'
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            cutout: '62%',
+            plugins: {
+                legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 11 } } }
+            }
+        }
+    });
+}
+
+function renderQuarterlyChart(quarters) {
+    destroyChart('quarterly');
+    const ctx = document.getElementById('chart-quarterly');
+    state.charts.quarterly = new Chart(ctx, {
+        type: 'bar',
+        data: {
+            labels: quarters.map((q) => q.quarter),
+            datasets: [
+                {
+                    label: 'Meter Payments',
+                    data: quarters.map((q) => q.meterPayments),
+                    backgroundColor: '#0284c7',
+                    stack: 'q'
+                },
+                {
+                    label: 'New Connections',
+                    data: quarters.map((q) => q.newConnections),
+                    backgroundColor: '#10b981',
+                    stack: 'q'
+                },
+                {
+                    label: 'Direct Sales',
+                    data: quarters.map((q) => q.directSales),
+                    backgroundColor: '#f59e0b',
+                    stack: 'q'
+                }
+            ]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: { mode: 'index', intersect: false },
+            plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 11 } } } },
+            scales: {
+                x: { stacked: true, ticks: { font: { size: 10 } } },
+                y: { stacked: true, beginAtZero: true, ticks: { callback: (v) => `${Math.round(v / 1000)}k` } }
             }
         }
     });
@@ -446,7 +543,7 @@ function renderCashflowChart(series) {
 function renderExpenseCategoryChart(categories) {
     destroyChart('expensesCat');
     const ctx = document.getElementById('chart-expenses-cat');
-    const palette = ['#0284c7', '#f43f5e', '#f59e0b', '#8b5cf6', '#14b8a6', '#64748b', '#ec4899'];
+    const palette = ['#f43f5e', '#8b5cf6', '#0ea5e9', '#14b8a6', '#f59e0b', '#64748b'];
     state.charts.expensesCat = new Chart(ctx, {
         type: 'doughnut',
         data: {
@@ -461,7 +558,7 @@ function renderExpenseCategoryChart(categories) {
         options: {
             responsive: true,
             maintainAspectRatio: false,
-            cutout: '64%',
+            cutout: '62%',
             plugins: {
                 legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 11 } } }
             }
@@ -487,7 +584,7 @@ function renderWaterTrendChart(series) {
                     yAxisID: 'y'
                 },
                 {
-                    label: 'Units Consumed (m³)',
+                    label: 'Units (m³)',
                     data: series.map((s) => s.unitsConsumed),
                     borderColor: '#6366f1',
                     borderDash: [5, 5],
@@ -500,39 +597,53 @@ function renderWaterTrendChart(series) {
             responsive: true,
             maintainAspectRatio: false,
             interaction: { mode: 'index', intersect: false },
-            plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } } },
+            plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 11 } } } },
             scales: {
-                y: { position: 'left', beginAtZero: true, title: { display: true, text: 'KES' } },
-                y1: { position: 'right', beginAtZero: true, grid: { drawOnChartArea: false }, title: { display: true, text: 'Units' } }
+                y: { position: 'left', beginAtZero: true },
+                y1: { position: 'right', beginAtZero: true, grid: { drawOnChartArea: false } }
             }
         }
     });
 }
 
-function renderIncomeCategoryChart(categories) {
-    destroyChart('incomeCat');
-    const ctx = document.getElementById('chart-income-cat');
-    state.charts.incomeCat = new Chart(ctx, {
-        type: 'bar',
-        data: {
-            labels: categories.map((c) => c.category),
-            datasets: [{
-                label: 'Revenue (KES)',
-                data: categories.map((c) => c.total),
-                backgroundColor: ['#0ea5e9', '#10b981', '#14b8a6', '#6366f1', '#f59e0b'],
-                borderRadius: 6
-            }]
-        },
-        options: {
-            indexAxis: 'y',
-            responsive: true,
-            maintainAspectRatio: false,
-            plugins: { legend: { display: false } },
-            scales: {
-                x: { beginAtZero: true, ticks: { callback: (v) => `KES ${Number(v).toLocaleString()}` } }
-            }
-        }
-    });
+function renderAnnualSummaryTable(rows) {
+    const tbody = document.getElementById('annual-summary-tbody');
+    if (!rows || rows.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="7" class="px-4 py-6 text-center text-slate-400">No annual data available.</td></tr>`;
+        return;
+    }
+
+    const totals = rows.reduce((acc, r) => ({
+        directSales: acc.directSales + r.directSales,
+        newConnections: acc.newConnections + r.newConnections,
+        meterPayments: acc.meterPayments + r.meterPayments,
+        totalIncome: acc.totalIncome + r.totalIncome,
+        totalExpense: acc.totalExpense + r.totalExpense
+    }), { directSales: 0, newConnections: 0, meterPayments: 0, totalIncome: 0, totalExpense: 0 });
+
+    tbody.innerHTML = rows.map((r) => `
+        <tr class="hover:bg-slate-50">
+            <td class="px-4 py-3 font-bold text-slate-900">${r.year}${r.year === 2026 ? ' <span class="text-[10px] font-semibold text-sky-600">(YTD)</span>' : ''}</td>
+            <td class="px-4 py-3 text-right text-slate-600">${r.directSales.toLocaleString()}</td>
+            <td class="px-4 py-3 text-right text-slate-600">${r.newConnections.toLocaleString()}</td>
+            <td class="px-4 py-3 text-right font-semibold text-sky-700">${r.meterPayments.toLocaleString()}</td>
+            <td class="px-4 py-3 text-right font-bold text-slate-900">${r.totalIncome.toLocaleString()}</td>
+            <td class="px-4 py-3 text-right text-rose-600">${r.totalExpense.toLocaleString()}</td>
+            <td class="px-4 py-3 text-right font-semibold ${r.yoyChange === null ? 'text-slate-400' : r.yoyChange >= 0 ? 'text-emerald-600' : 'text-amber-600'}">
+                ${r.yoyChange === null ? '—' : `${r.yoyChange > 0 ? '+' : ''}${r.yoyChange}%`}
+            </td>
+        </tr>
+    `).join('') + `
+        <tr class="bg-slate-50 font-bold text-slate-900 border-t-2 border-slate-200">
+            <td class="px-4 py-3">Total</td>
+            <td class="px-4 py-3 text-right">${totals.directSales.toLocaleString()}</td>
+            <td class="px-4 py-3 text-right">${totals.newConnections.toLocaleString()}</td>
+            <td class="px-4 py-3 text-right text-sky-700">${totals.meterPayments.toLocaleString()}</td>
+            <td class="px-4 py-3 text-right text-emerald-700">${totals.totalIncome.toLocaleString()}</td>
+            <td class="px-4 py-3 text-right text-rose-700">${totals.totalExpense.toLocaleString()}</td>
+            <td class="px-4 py-3 text-right text-slate-400">—</td>
+        </tr>
+    `;
 }
 
 // =========================================================================
@@ -542,11 +653,13 @@ function renderIncomeCategoryChart(categories) {
 async function loadFinanceTransactions() {
     const search = document.getElementById('fin-search').value.trim();
     const type = document.getElementById('fin-filter-type').value;
+    const year = document.getElementById('fin-filter-year').value;
     const status = document.getElementById('fin-filter-status').value;
 
     const params = new URLSearchParams();
     if (search) params.set('search', search);
     if (type !== 'all') params.set('type', type);
+    if (year !== 'all') params.set('year', year);
     if (status !== 'all') params.set('status', status);
 
     try {
@@ -560,7 +673,7 @@ async function loadFinanceTransactions() {
 
         const tbody = document.getElementById('finance-table-body');
         if (rows.length === 0) {
-            tbody.innerHTML = `<tr><td colspan="8" class="px-4 py-8 text-center text-slate-400">No financial transactions match your filters.</td></tr>`;
+            tbody.innerHTML = `<tr><td colspan="7" class="px-4 py-8 text-center text-slate-400">No financial transactions match your filters.</td></tr>`;
             return;
         }
 
@@ -583,22 +696,24 @@ async function loadFinanceTransactions() {
 
             return `
                 <tr class="hover:bg-slate-50/80 transition">
-                    <td class="px-4 py-3 font-mono-code text-xs text-slate-600 whitespace-nowrap">${esc(formatDate(tx.transaction_date))}</td>
-                    <td class="px-4 py-3">${typeBadge}</td>
-                    <td class="px-4 py-3 font-medium text-slate-800">${esc(tx.category)}</td>
-                    <td class="px-4 py-3 text-slate-600 max-w-xs truncate" title="${esc(tx.description)}">
-                        ${esc(tx.description)}
-                        ${tx.source === 'spreadsheet_import' ? '<span class="ml-1 text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">Excel</span>' : ''}
+                    <td class="px-3 sm:px-4 py-3 font-mono-code text-[11px] sm:text-xs text-slate-600 whitespace-nowrap">
+                        <div>${esc(formatDate(tx.transaction_date))}</div>
+                        <div class="sm:hidden mt-1">${typeBadge}</div>
                     </td>
-                    <td class="px-4 py-3 text-xs text-slate-500">
+                    <td class="px-3 sm:px-4 py-3 hidden sm:table-cell">${typeBadge}</td>
+                    <td class="px-3 sm:px-4 py-3 max-w-[180px] sm:max-w-xs">
+                        <div class="font-semibold text-slate-900 truncate">${esc(tx.category)}</div>
+                        <div class="text-[11px] text-slate-500 truncate" title="${esc(tx.description)}">${esc(tx.description)}</div>
+                    </td>
+                    <td class="px-3 sm:px-4 py-3 text-xs text-slate-500 hidden md:table-cell">
                         <div>${esc(tx.payment_method)}</div>
                         ${tx.reference_code ? `<div class="font-mono-code text-[11px] text-slate-400">${esc(tx.reference_code)}</div>` : ''}
                     </td>
-                    <td class="px-4 py-3"><span class="px-2 py-0.5 rounded-full text-[11px] font-semibold border ${statusCls}">${esc(tx.status)}</span></td>
-                    <td class="px-4 py-3 text-right font-mono-code font-bold ${isIncome ? 'text-emerald-700' : 'text-rose-700'} whitespace-nowrap">
+                    <td class="px-3 sm:px-4 py-3 hidden sm:table-cell"><span class="px-2 py-0.5 rounded-full text-[11px] font-semibold border ${statusCls}">${esc(tx.status)}</span></td>
+                    <td class="px-3 sm:px-4 py-3 text-right font-mono-code font-bold tabular-nums ${isIncome ? 'text-emerald-700' : 'text-rose-700'} whitespace-nowrap">
                         ${isIncome ? '+' : '-'}${esc(formatKES(tx.amount))}
                     </td>
-                    <td class="px-4 py-3 text-right whitespace-nowrap space-x-2">
+                    <td class="px-3 sm:px-4 py-3 text-right whitespace-nowrap space-x-2">
                         ${allowEdit ? `<button onclick="openFinanceModal(${tx.transaction_id})" class="text-sky-600 hover:text-sky-800 font-semibold text-xs">Edit</button>` : ''}
                         ${canDelete ? `<button onclick="deleteFinanceTransaction(${tx.transaction_id})" class="text-rose-600 hover:text-rose-800 font-semibold text-xs">Delete</button>` : ''}
                         ${!allowEdit && !canDelete ? `<span class="text-[11px] text-slate-400">${isProtected && canEdit ? 'Locked' : 'View'}</span>` : ''}
@@ -616,20 +731,19 @@ async function loadImportBatches() {
         const batches = await apiFetch('/api/finance/imports');
         const tbody = document.getElementById('import-batches-body');
         if (batches.length === 0) {
-            tbody.innerHTML = `<tr><td colspan="8" class="px-4 py-6 text-center text-slate-400">No spreadsheets imported yet.</td></tr>`;
+            tbody.innerHTML = `<tr><td colspan="7" class="px-4 py-6 text-center text-slate-400">No spreadsheets imported yet.</td></tr>`;
             return;
         }
         const { canManipulate } = state.permissions;
         tbody.innerHTML = batches.map((b) => `
             <tr class="hover:bg-slate-50">
-                <td class="px-4 py-3 font-mono-code text-slate-500">#${b.batch_id}</td>
-                <td class="px-4 py-3 font-semibold text-slate-800">${esc(b.filename)}</td>
-                <td class="px-4 py-3">${b.row_count} rows</td>
-                <td class="px-4 py-3 text-emerald-700 font-medium">${esc(formatKES(b.total_income))}</td>
-                <td class="px-4 py-3 text-rose-700 font-medium">${esc(formatKES(b.total_expense))}</td>
-                <td class="px-4 py-3">${esc(b.imported_by)}</td>
-                <td class="px-4 py-3 text-slate-500">${esc(formatDateTime(b.created_at))}</td>
-                <td class="px-4 py-3 text-right">
+                <td class="px-3 sm:px-4 py-3 font-mono-code text-slate-500">#${b.batch_id}</td>
+                <td class="px-3 sm:px-4 py-3 font-semibold text-slate-800 truncate max-w-[140px]">${esc(b.filename)}</td>
+                <td class="px-3 sm:px-4 py-3">${b.row_count}</td>
+                <td class="px-3 sm:px-4 py-3 text-emerald-700 font-medium hidden sm:table-cell">${esc(formatKES(b.total_income))}</td>
+                <td class="px-3 sm:px-4 py-3 text-rose-700 font-medium hidden sm:table-cell">${esc(formatKES(b.total_expense))}</td>
+                <td class="px-3 sm:px-4 py-3 hidden md:table-cell">${esc(b.imported_by)}</td>
+                <td class="px-3 sm:px-4 py-3 text-right">
                     ${canManipulate
                         ? `<button onclick="rollbackImportBatch(${b.batch_id}, '${esc(b.filename)}')" class="text-rose-600 hover:text-rose-800 font-semibold">Rollback</button>`
                         : `<span class="text-slate-400">Super Admin</span>`}
@@ -646,7 +760,7 @@ function openFinanceModal(txId = null) {
     const isSuper = state.permissions.canManipulate;
 
     openGenericModal(existing ? `Edit Financial Entry #${txId}` : 'Add Financial Transaction', `
-        <div class="grid grid-cols-2 gap-3">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
                 <label class="block text-xs font-semibold text-slate-600 mb-1">Date</label>
                 <input type="date" id="m-fin-date" value="${existing ? formatDate(existing.transaction_date) : new Date().toISOString().slice(0, 10)}" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs" required>
@@ -659,12 +773,12 @@ function openFinanceModal(txId = null) {
                 </select>
             </div>
         </div>
-        <div class="grid grid-cols-2 gap-3">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
                 <label class="block text-xs font-semibold text-slate-600 mb-1">Category</label>
-                <input type="text" id="m-fin-category" list="fin-cat-suggestions" value="${esc(existing?.category || '')}" placeholder="e.g. Water Billing" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs" required>
+                <input type="text" id="m-fin-category" list="fin-cat-suggestions" value="${esc(existing?.category || '')}" placeholder="e.g. Meter Payments" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs" required>
                 <datalist id="fin-cat-suggestions">
-                    <option value="Water Billing"><option value="Connection Fees"><option value="Grants & Subsidies">
+                    <option value="Meter Payments"><option value="New Connections"><option value="Direct Sales">
                     <option value="Electricity & Pumping"><option value="Maintenance & Repairs"><option value="Staff Salaries">
                     <option value="Equipment & Pipes"><option value="Chemicals & Treatment"><option value="Office & Admin">
                 </datalist>
@@ -678,7 +792,7 @@ function openFinanceModal(txId = null) {
             <label class="block text-xs font-semibold text-slate-600 mb-1">Description</label>
             <input type="text" id="m-fin-desc" value="${esc(existing?.description || '')}" placeholder="Detailed description of transaction" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs" required>
         </div>
-        <div class="grid grid-cols-3 gap-3">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
                 <label class="block text-xs font-semibold text-slate-600 mb-1">Method</label>
                 <select id="m-fin-method" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs">
@@ -761,8 +875,8 @@ async function downloadWithAuth(url, filename) {
     }
 }
 
-function downloadTemplate(format) {
-    downloadWithAuth(`/api/finance/template?format=${format}`, `kahungu_finance_template.${format}`);
+function downloadTemplate(format, template = 'ledger') {
+    downloadWithAuth(`/api/finance/template?format=${format}&template=${template}`, `kahungu_${template}_template.${format}`);
 }
 
 function downloadFinanceExport(format) {
@@ -777,7 +891,7 @@ function openSpreadsheetImportModal() {
     state.importFile = null;
     state.importPreview = null;
     document.getElementById('import-file-input').value = '';
-    document.getElementById('import-file-label').textContent = 'Click to choose or drag & drop an Excel / CSV spreadsheet';
+    document.getElementById('import-file-label').textContent = 'Tap or drag & drop an Excel / CSV spreadsheet';
     document.getElementById('import-preview-section').classList.add('hidden');
     document.getElementById('commit-import-btn').disabled = true;
 
@@ -844,6 +958,16 @@ function reparseImportPreview() {
 function renderImportPreview(preview) {
     document.getElementById('import-preview-section').classList.remove('hidden');
 
+    const formatBadge = document.getElementById('import-format-badge');
+    const mapWrapper = document.getElementById('import-mapping-wrapper');
+    if (preview.detectedFormat === 'kahungu_monthly_matrix') {
+        formatBadge.textContent = 'Detected Format: Kahungu Monthly Revenue Matrix (Direct Sales, New Connections, Meter Payment) — automatically unpivoted into stream rows.';
+        mapWrapper.classList.add('hidden');
+    } else {
+        formatBadge.textContent = 'Detected Format: Standard Financial Ledger (Income / Expense rows).';
+        mapWrapper.classList.remove('hidden');
+    }
+
     const fields = [
         { key: 'date', label: 'Date' },
         { key: 'type', label: 'Type (Inc/Exp)' },
@@ -867,8 +991,8 @@ function renderImportPreview(preview) {
 
     document.getElementById('import-stats-bar').innerHTML = `
         <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200">
-            <div class="text-[11px] text-emerald-700 font-semibold">Valid Rows</div>
-            <div class="text-lg font-extrabold text-emerald-800">${preview.validCount} / ${preview.totalRows}</div>
+            <div class="text-[11px] text-emerald-700 font-semibold">Valid Entries</div>
+            <div class="text-lg font-extrabold text-emerald-800">${preview.validCount}</div>
         </div>
         <div class="p-3 rounded-xl bg-rose-50 border border-rose-200">
             <div class="text-[11px] text-rose-700 font-semibold">Skipped / Errors</div>
@@ -910,15 +1034,17 @@ function renderImportPreview(preview) {
 
 async function commitSpreadsheetImport() {
     if (!state.importFile) return;
-    const mapping = {};
-    ['date', 'type', 'category', 'description', 'amount', 'reference_code', 'payment_method', 'status'].forEach((field) => {
-        const sel = document.getElementById(`map-${field}`);
-        if (sel && sel.value) mapping[field] = sel.value;
-    });
-
     const formData = new FormData();
     formData.append('file', state.importFile);
-    formData.append('mapping', JSON.stringify(mapping));
+
+    if (state.importPreview?.detectedFormat !== 'kahungu_monthly_matrix') {
+        const mapping = {};
+        ['date', 'type', 'category', 'description', 'amount', 'reference_code', 'payment_method', 'status'].forEach((field) => {
+            const sel = document.getElementById(`map-${field}`);
+            if (sel && sel.value) mapping[field] = sel.value;
+        });
+        formData.append('mapping', JSON.stringify(mapping));
+    }
 
     try {
         const res = await apiFetch('/api/finance/import', { method: 'POST', body: formData });
@@ -944,17 +1070,19 @@ async function loadCustomers() {
         const { canEdit, canDelete } = state.permissions;
         const tbody = document.getElementById('customers-table-body');
         if (rows.length === 0) {
-            tbody.innerHTML = `<tr><td colspan="6" class="px-4 py-6 text-center text-slate-400">No customers found.</td></tr>`;
+            tbody.innerHTML = `<tr><td colspan="5" class="px-4 py-6 text-center text-slate-400">No customers found.</td></tr>`;
             return;
         }
         tbody.innerHTML = rows.map((c) => `
             <tr class="hover:bg-slate-50">
-                <td class="px-4 py-3 font-mono-code text-xs text-slate-500">${esc(c.account_number || `#${c.customer_id}`)}</td>
-                <td class="px-4 py-3 font-semibold text-slate-900">${esc(c.full_name)}</td>
-                <td class="px-4 py-3 text-xs">${esc(c.phone)}</td>
-                <td class="px-4 py-3 text-xs text-slate-500">${esc(c.location || '-')}</td>
-                <td class="px-4 py-3"><span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700">${esc(c.status || 'Active')}</span></td>
-                <td class="px-4 py-3 text-right space-x-2">
+                <td class="px-3 sm:px-4 py-3 font-mono-code text-xs text-slate-500 hidden sm:table-cell">${esc(c.account_number || `#${c.customer_id}`)}</td>
+                <td class="px-3 sm:px-4 py-3">
+                    <div class="font-semibold text-slate-900">${esc(c.full_name)}</div>
+                    <div class="text-[11px] text-slate-500">${esc(c.phone)} <span class="sm:hidden">&bull; ${esc(c.account_number || '')}</span></div>
+                </td>
+                <td class="px-3 sm:px-4 py-3 text-xs text-slate-500 hidden md:table-cell">${esc(c.location || '-')}</td>
+                <td class="px-3 sm:px-4 py-3"><span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700">${esc(c.status || 'Active')}</span></td>
+                <td class="px-3 sm:px-4 py-3 text-right space-x-2 whitespace-nowrap">
                     ${canEdit ? `<button onclick="openCustomerModal(${c.customer_id})" class="text-sky-600 hover:text-sky-800 font-semibold text-xs">Edit</button>` : ''}
                     ${canDelete ? `<button onclick="deleteCustomer(${c.customer_id})" class="text-rose-600 hover:text-rose-800 font-semibold text-xs">Delete</button>` : ''}
                     ${!canEdit && !canDelete ? '<span class="text-xs text-slate-400">View</span>' : ''}
@@ -986,11 +1114,14 @@ async function loadMeters() {
         }
         tbody.innerHTML = rows.map((m) => `
             <tr class="hover:bg-slate-50">
-                <td class="px-4 py-3"><span class="font-mono-code text-xs font-bold bg-slate-100 px-2 py-1 rounded-md">${esc(m.meter_number)}</span></td>
-                <td class="px-4 py-3 font-medium">${esc(m.full_name || `Customer #${m.customer_id}`)}</td>
-                <td class="px-4 py-3 font-mono-code text-xs font-semibold text-sky-700">${parseFloat(m.last_reading_value).toLocaleString()} units</td>
-                <td class="px-4 py-3"><span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-sky-50 text-sky-700">${esc(m.status || 'Active')}</span></td>
-                <td class="px-4 py-3 text-right space-x-2">
+                <td class="px-3 sm:px-4 py-3">
+                    <span class="font-mono-code text-xs font-bold bg-slate-100 px-2 py-1 rounded-md">${esc(m.meter_number)}</span>
+                    <div class="sm:hidden text-[11px] text-slate-500 mt-1">${esc(m.full_name || `Customer #${m.customer_id}`)}</div>
+                </td>
+                <td class="px-3 sm:px-4 py-3 font-medium hidden sm:table-cell">${esc(m.full_name || `Customer #${m.customer_id}`)}</td>
+                <td class="px-3 sm:px-4 py-3 font-mono-code text-xs font-semibold text-sky-700">${parseFloat(m.last_reading_value).toLocaleString()} units</td>
+                <td class="px-3 sm:px-4 py-3 hidden sm:table-cell"><span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-sky-50 text-sky-700">${esc(m.status || 'Active')}</span></td>
+                <td class="px-3 sm:px-4 py-3 text-right space-x-2 whitespace-nowrap">
                     ${canEdit ? `<button onclick="openMeterModal(${m.meter_id})" class="text-sky-600 hover:text-sky-800 font-semibold text-xs">Edit</button>` : ''}
                     ${canDelete ? `<button onclick="deleteMeter(${m.meter_id})" class="text-rose-600 hover:text-rose-800 font-semibold text-xs">Delete</button>` : ''}
                     ${!canEdit && !canDelete ? '<span class="text-xs text-slate-400">View</span>' : ''}
@@ -1009,7 +1140,7 @@ function openCustomerModal(customerId = null) {
             <label class="block text-xs font-semibold text-slate-600 mb-1">Full Name</label>
             <input type="text" id="m-cust-name" value="${esc(existing?.full_name || '')}" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs" required>
         </div>
-        <div class="grid grid-cols-2 gap-3">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
                 <label class="block text-xs font-semibold text-slate-600 mb-1">Phone Number</label>
                 <input type="text" id="m-cust-phone" value="${esc(existing?.phone || '')}" placeholder="+254712345678" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs" required>
@@ -1160,7 +1291,7 @@ async function loadInvoices() {
         const { canAdd, canManipulate, canDelete } = state.permissions;
         const tbody = document.getElementById('invoices-table-body');
         if (res.records.length === 0) {
-            tbody.innerHTML = `<tr><td colspan="8" class="px-4 py-6 text-center text-slate-400">No invoices found.</td></tr>`;
+            tbody.innerHTML = `<tr><td colspan="7" class="px-4 py-6 text-center text-slate-400">No invoices found.</td></tr>`;
             return;
         }
 
@@ -1172,17 +1303,19 @@ async function loadInvoices() {
                     : 'bg-amber-50 text-amber-700 border-amber-200';
             return `
                 <tr class="hover:bg-slate-50">
-                    <td class="px-4 py-3 font-mono-code font-bold">#${inv.invoice_id}</td>
-                    <td class="px-4 py-3 font-semibold text-slate-900">${esc(inv.full_name || `Cust #${inv.customer_id}`)}</td>
-                    <td class="px-4 py-3 font-mono-code text-xs">${esc(inv.meter_number || `#${inv.meter_id}`)}</td>
-                    <td class="px-4 py-3 text-xs text-slate-500">${inv.previous_reading} &rarr; ${inv.current_reading}</td>
-                    <td class="px-4 py-3 text-xs">
+                    <td class="px-3 sm:px-4 py-3 font-mono-code font-bold">#${inv.invoice_id}</td>
+                    <td class="px-3 sm:px-4 py-3">
+                        <div class="font-semibold text-slate-900">${esc(inv.full_name || `Cust #${inv.customer_id}`)}</div>
+                        <div class="font-mono-code text-[11px] text-slate-500">${esc(inv.meter_number || `#${inv.meter_id}`)}</div>
+                    </td>
+                    <td class="px-3 sm:px-4 py-3 text-xs text-slate-500 hidden md:table-cell">${inv.previous_reading} &rarr; ${inv.current_reading}</td>
+                    <td class="px-3 sm:px-4 py-3 text-xs whitespace-nowrap">
                         ${inv.consumption} m&sup3;
                         ${inv.leak_detected ? '<span class="ml-1 px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 font-bold text-[10px]">LEAK</span>' : ''}
                     </td>
-                    <td class="px-4 py-3 font-mono-code font-bold">${esc(formatKES(inv.amount_due))}</td>
-                    <td class="px-4 py-3"><span class="px-2 py-0.5 rounded-full text-[11px] font-semibold border ${statusPill}">${esc(inv.status)}</span></td>
-                    <td class="px-4 py-3 text-right space-x-2 whitespace-nowrap">
+                    <td class="px-3 sm:px-4 py-3 text-right font-mono-code font-bold tabular-nums whitespace-nowrap">${esc(formatKES(inv.amount_due))}</td>
+                    <td class="px-3 sm:px-4 py-3"><span class="px-2 py-0.5 rounded-full text-[11px] font-semibold border ${statusPill}">${esc(inv.status)}</span></td>
+                    <td class="px-3 sm:px-4 py-3 text-right space-x-2 whitespace-nowrap">
                         ${canAdd && inv.status === 'Unpaid' ? `<button onclick="openPayInvoiceModal(${inv.invoice_id}, ${inv.amount_due})" class="text-emerald-600 hover:text-emerald-800 font-semibold text-xs">Pay</button>` : ''}
                         ${canManipulate ? `<button onclick="openOverrideInvoiceModal(${inv.invoice_id}, '${esc(inv.status)}')" class="text-purple-600 hover:text-purple-800 font-semibold text-xs">Override</button>` : ''}
                         ${canDelete ? `<button onclick="deleteInvoice(${inv.invoice_id})" class="text-rose-600 hover:text-rose-800 font-semibold text-xs">Delete</button>` : ''}
@@ -1201,7 +1334,7 @@ function openPayInvoiceModal(invoiceId, amountDue) {
             <label class="block text-xs font-semibold text-slate-600 mb-1">Transaction Reference (M-Pesa / Bank)</label>
             <input type="text" id="m-pay-ref" placeholder="e.g., MPESA-TX8910" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs" required>
         </div>
-        <div class="grid grid-cols-2 gap-3">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
                 <label class="block text-xs font-semibold text-slate-600 mb-1">Amount Paid (KES)</label>
                 <input type="number" step="0.01" id="m-pay-amt" value="${amountDue}" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs" required>
@@ -1301,13 +1434,13 @@ async function loadSystemLogs() {
             const detailsStr = typeof l.details === 'string' ? l.details : JSON.stringify(l.details || {});
             return `
                 <tr class="hover:bg-slate-50">
-                    <td class="px-4 py-2.5 text-slate-500 whitespace-nowrap">${esc(formatDateTime(l.created_at))}</td>
-                    <td class="px-4 py-2.5"><span class="px-2 py-0.5 rounded font-bold text-[10px] ${sevCls}">${esc(l.severity)}</span></td>
-                    <td class="px-4 py-2.5"><span class="font-semibold text-slate-800">${esc(l.actor_username)}</span> <span class="text-slate-400">(${esc(l.actor_role)})</span></td>
-                    <td class="px-4 py-2.5 font-semibold text-sky-700">${esc(l.action)}</td>
-                    <td class="px-4 py-2.5 text-slate-600">${esc(l.entity_type || '-')}${l.entity_id ? ` #${esc(l.entity_id)}` : ''}</td>
-                    <td class="px-4 py-2.5 text-slate-500 max-w-xs truncate" title="${esc(detailsStr)}">${esc(detailsStr)}</td>
-                    <td class="px-4 py-2.5 text-slate-400">${esc(l.ip_address || '-')}</td>
+                    <td class="px-3 sm:px-4 py-2.5 text-slate-500 whitespace-nowrap">${esc(formatDateTime(l.created_at))}</td>
+                    <td class="px-3 sm:px-4 py-2.5"><span class="px-2 py-0.5 rounded font-bold text-[10px] ${sevCls}">${esc(l.severity)}</span></td>
+                    <td class="px-3 sm:px-4 py-2.5"><span class="font-semibold text-slate-800">${esc(l.actor_username)}</span> <span class="text-slate-400">(${esc(l.actor_role)})</span></td>
+                    <td class="px-3 sm:px-4 py-2.5 font-semibold text-sky-700">${esc(l.action)}</td>
+                    <td class="px-3 sm:px-4 py-2.5 text-slate-600 hidden md:table-cell">${esc(l.entity_type || '-')}${l.entity_id ? ` #${esc(l.entity_id)}` : ''}</td>
+                    <td class="px-3 sm:px-4 py-2.5 text-slate-500 max-w-xs truncate hidden lg:table-cell" title="${esc(detailsStr)}">${esc(detailsStr)}</td>
+                    <td class="px-3 sm:px-4 py-2.5 text-slate-400 hidden lg:table-cell">${esc(l.ip_address || '-')}</td>
                 </tr>
             `;
         }).join('');
@@ -1334,12 +1467,15 @@ async function loadUsers() {
 
             return `
                 <tr class="hover:bg-slate-50">
-                    <td class="px-4 py-3 font-mono-code font-semibold text-slate-900">${esc(u.username)}</td>
-                    <td class="px-4 py-3">${esc(u.full_name || '-')}</td>
-                    <td class="px-4 py-3"><span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase ${roleBadge}">${esc(u.role)}</span></td>
-                    <td class="px-4 py-3"><span class="px-2 py-0.5 rounded-full text-[11px] font-semibold ${u.is_active ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}">${u.is_active ? 'Active' : 'Disabled'}</span></td>
-                    <td class="px-4 py-3 text-xs text-slate-500">${esc(formatDateTime(u.last_login_at))}</td>
-                    <td class="px-4 py-3 text-right space-x-2">
+                    <td class="px-3 sm:px-4 py-3">
+                        <div class="font-mono-code font-semibold text-slate-900">${esc(u.username)}</div>
+                        <div class="sm:hidden text-[11px] text-slate-500">${esc(u.full_name || '-')}</div>
+                    </td>
+                    <td class="px-3 sm:px-4 py-3 hidden sm:table-cell">${esc(u.full_name || '-')}</td>
+                    <td class="px-3 sm:px-4 py-3"><span class="px-2 py-0.5 rounded-full text-[11px] font-bold uppercase ${roleBadge}">${esc(u.role)}</span></td>
+                    <td class="px-3 sm:px-4 py-3"><span class="px-2 py-0.5 rounded-full text-[11px] font-semibold ${u.is_active ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}">${u.is_active ? 'Active' : 'Disabled'}</span></td>
+                    <td class="px-3 sm:px-4 py-3 text-xs text-slate-500 hidden md:table-cell">${esc(formatDateTime(u.last_login_at))}</td>
+                    <td class="px-3 sm:px-4 py-3 text-right space-x-2 whitespace-nowrap">
                         <button onclick="openUserModal(${u.user_id})" class="text-sky-600 hover:text-sky-800 font-semibold text-xs">Edit</button>
                         ${u.user_id !== state.user.userId ? `<button onclick="deleteUser(${u.user_id}, '${esc(u.username)}')" class="text-rose-600 hover:text-rose-800 font-semibold text-xs">Delete</button>` : ''}
                     </td>
@@ -1363,7 +1499,7 @@ function openUserModal(userId = null) {
             <label class="block text-xs font-semibold text-slate-600 mb-1">Full Name</label>
             <input type="text" id="m-usr-full" value="${esc(existing?.full_name || '')}" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs" required>
         </div>
-        <div class="grid grid-cols-2 gap-3">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
                 <label class="block text-xs font-semibold text-slate-600 mb-1">RBAC Role</label>
                 <select id="m-usr-role" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs">
