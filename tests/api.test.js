@@ -254,6 +254,40 @@ test('Financial Management Spreadsheet Import (.xlsx) previews, imports, updates
     assert.equal(superRollback.status, 200);
 });
 
+test('Seeded Kahungu 2023-2026 historical analytics match PDF totals and support matrix .xlsx import', async () => {
+    const analytics = await req('/api/finance/analytics?year=all', { token: tokens.user });
+    assert.equal(analytics.status, 200);
+    // Note: earlier billing test added 650 KES billing_payment; base PDF revenue is 5,005,803
+    assert.ok(analytics.data.kpis.totalIncome >= 5005803, 'Expected seeded PDF cumulative revenue >= 5,005,803');
+    assert.equal(analytics.data.annualSummary.length, 4);
+    assert.equal(analytics.data.annualSummary[0].year, 2023);
+    assert.equal(analytics.data.annualSummary[0].totalIncome, 1635711);
+    assert.equal(analytics.data.annualSummary[1].totalIncome, 1450908);
+    assert.equal(analytics.data.annualSummary[2].totalIncome, 1146444);
+    assert.ok(analytics.data.kpis.leakAlerts >= 1, 'Expected at least 1 seeded leak alert');
+
+    // Test Kahungu Monthly Matrix spreadsheet preview & import
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.json_to_sheet([
+        { Month: 'Sep 2026', 'Direct Sales': 3500, 'New Connections': 8000, 'Meter Payment': 89000 },
+        { Month: 'Oct 2026', 'Direct Sales': 4200, 'New Connections': 0, 'Meter Payment': 92000 }
+    ]);
+    XLSX.utils.book_append_sheet(wb, ws, 'Monthly Matrix');
+    const matrixBuf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+
+    const previewForm = new FormData();
+    previewForm.append('file', new Blob([matrixBuf]), 'kahungu_sep_oct_2026.xlsx');
+    const previewRes = await req('/api/finance/import/preview', {
+        method: 'POST',
+        token: tokens.admin,
+        body: previewForm
+    });
+    assert.equal(previewRes.status, 200);
+    assert.equal(previewRes.data.detectedFormat, 'kahungu_monthly_matrix');
+    assert.equal(previewRes.data.validCount, 5); // 3 streams for Sep + 2 non-zero streams for Oct
+    assert.equal(previewRes.data.totalIncome, 196700);
+});
+
 test('Super Admin can inspect System Audit Logs including RBAC security events', async () => {
     const logsRes = await req('/api/logs?severity=SECURITY', { token: tokens.superadmin });
     assert.equal(logsRes.status, 200);

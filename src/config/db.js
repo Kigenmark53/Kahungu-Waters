@@ -9,10 +9,62 @@ let dbMode = 'uninitialized';
 let initPromise = null;
 let pgliteMutex = Promise.resolve();
 
+// Exact 44-month revenue ledger from Kahungu Water Project (Jan 2023 - Aug 2026)
+// Totals: Direct Sales = 1,034,728 | New Connections = 1,457,960 | Meter Payments = 2,513,115 | Total = 5,005,803
+const KAHUNGU_HISTORICAL_MONTHLY = [
+    // 2023
+    ['2023-01-28', 108949, 18000, 1700],
+    ['2023-02-28', 185616, 232000, 4600],
+    ['2023-03-28', 81163, 110000, 19800],
+    ['2023-04-28', 3490, 60000, 15500],
+    ['2023-05-28', 3524, 15000, 26000],
+    ['2023-06-28', 22790, 82000, 34200],
+    ['2023-07-28', 22109, 44000, 29900],
+    ['2023-08-28', 21724, 44000, 33800],
+    ['2023-09-28', 28503, 57000, 51300],
+    ['2023-10-28', 27550, 20000, 33500],
+    ['2023-11-28', 17994, 0, 39200],
+    ['2023-12-28', 55799, 59500, 25500],
+    // 2024
+    ['2024-01-28', 43670, 65200, 35400],
+    ['2024-02-28', 97825, 87000, 41700],
+    ['2024-03-28', 49717, 78000, 63400],
+    ['2024-04-28', 2267, 51000, 62300],
+    ['2024-05-28', 3552, 41060, 47800],
+    ['2024-06-28', 14318, 6000, 47070],
+    ['2024-07-28', 9448, 26000, 63900],
+    ['2024-08-28', 4325, 25000, 82000],
+    ['2024-09-28', 3012, 43100, 46300],
+    ['2024-10-28', 5285, 19700, 72200],
+    ['2024-11-28', 8631, 43700, 80000],
+    ['2024-12-28', 13228, 5400, 62400],
+    // 2025
+    ['2025-01-28', 58446, 29700, 67400],
+    ['2025-02-28', 48952, 18700, 101400],
+    ['2025-03-28', 20970, 20300, 67400],
+    ['2025-04-28', 1925, 3600, 62100],
+    ['2025-05-28', 1060, 4400, 79600],
+    ['2025-06-28', 4738, 3000, 66400],
+    ['2025-07-28', 5360, 19800, 52300],
+    ['2025-08-28', 7550, 5600, 67700],
+    ['2025-09-28', 1630, 0, 45200],
+    ['2025-10-28', 1090, 0, 44750],
+    ['2025-11-28', 4762, 27300, 107400],
+    ['2025-12-28', 8511, 23500, 63900],
+    // 2026 (Jan - Aug YTD)
+    ['2026-01-28', 19973, 11400, 105400],
+    ['2026-02-28', 4069, 37500, 46300],
+    ['2026-03-28', 229, 15000, 101000],
+    ['2026-04-28', 760, 0, 60800],
+    ['2026-05-28', 302, 0, 70200],
+    ['2026-06-28', 494, 1000, 80900],
+    ['2026-07-28', 9004, 3200, 102350],
+    ['2026-08-28', 414, 1300, 101145]
+];
+
 function isPgUrlConfigured() {
     const url = process.env.DATABASE_URL;
     if (!url || !url.trim()) return false;
-    // Ignore obvious unedited example placeholders
     if (url.includes('ep-your-project') || url.includes('user:password@')) return false;
     return true;
 }
@@ -43,7 +95,6 @@ async function createAdapter() {
         pgPool.on('error', (err) => {
             console.error('PostgreSQL pool error:', err.message);
         });
-        // Verify connectivity
         const client = await pgPool.connect();
         client.release();
         dbMode = 'postgres';
@@ -78,7 +129,6 @@ async function connect() {
     if (pgPool) {
         return pgPool.connect();
     }
-    // Serialized transaction client for PGlite
     const release = await acquirePgliteLock();
     let released = false;
     return {
@@ -98,7 +148,6 @@ async function ensureSchema() {
 
     if (pgPool) {
         await pgPool.query(sql);
-        // Backfill legacy columns if an older schema existed
         await pgPool.query(`
             ALTER TABLE users ADD COLUMN IF NOT EXISTS full_name VARCHAR(150) DEFAULT '';
             ALTER TABLE users ADD COLUMN IF NOT EXISTS email VARCHAR(150) DEFAULT '';
@@ -117,12 +166,51 @@ async function ensureSchema() {
     }
 }
 
-async function seedInitialData() {
-    const userCountRes = pgPool
-        ? await pgPool.query('SELECT COUNT(*)::int AS cnt FROM users')
-        : await pgliteInstance.query('SELECT COUNT(*)::int AS cnt FROM users');
+function buildHistoricalSeedRows() {
+    const rows = [];
+    for (const [dateStr, directSales, newConn, meterPay] of KAHUNGU_HISTORICAL_MONTHLY) {
+        const ym = dateStr.slice(0, 7);
+        if (meterPay > 0) {
+            rows.push([dateStr, 'income', 'Meter Payments', `Monthly recurring meter billing collections (${ym})`, meterPay, `MTR-${ym}`, 'M-Pesa', 'Reconciled', 'manual', 'superadmin']);
+        }
+        if (newConn > 0) {
+            rows.push([dateStr, 'income', 'New Connections', `New water connection & installation fees (${ym})`, newConn, `CON-${ym}`, 'M-Pesa', 'Reconciled', 'manual', 'admin']);
+        }
+        if (directSales > 0) {
+            rows.push([dateStr, 'income', 'Direct Sales', `Direct water kiosk & bulk tanker sales (${ym})`, directSales, `DIR-${ym}`, 'Cash', 'Reconciled', 'manual', 'admin']);
+        }
+    }
 
+    // Representative quarterly operational expenses (Pumping, Maintenance, Salaries, Treatment, Admin)
+    const expenseSchedule = [
+        ['2023-03-15', 'Electricity & Pumping', 'Q1 2023 borehole & booster pumping electricity', 112000, 'KPLC-23Q1', 'Bank Transfer'],
+        ['2023-06-15', 'Equipment & Pipes', 'Q2 2023 HDPE mainline & meter rollout inventory', 285000, 'EQP-23Q2', 'Bank Transfer'],
+        ['2023-09-15', 'Staff Salaries', 'Q3 2023 field technicians & billing team payroll', 165000, 'PAY-23Q3', 'Bank Transfer'],
+        ['2023-12-15', 'Maintenance & Repairs', 'Q4 2023 valve repairs & pipeline servicing', 74000, 'MNT-23Q4', 'Cash'],
+        ['2024-03-15', 'Electricity & Pumping', 'Q1 2024 high-demand dry-season pumping tariff', 128000, 'KPLC-24Q1', 'Bank Transfer'],
+        ['2024-06-15', 'Staff Salaries', 'Q2 2024 staff payroll & field allowances', 174000, 'PAY-24Q2', 'Bank Transfer'],
+        ['2024-09-15', 'Chemicals & Treatment', 'Q3 2024 chlorine & water quality testing supplies', 54500, 'CHM-24Q3', 'Bank Transfer'],
+        ['2024-12-15', 'Maintenance & Repairs', 'Q4 2024 Hillside & Riverbank mainline repairs', 82300, 'MNT-24Q4', 'M-Pesa'],
+        ['2025-03-15', 'Electricity & Pumping', 'Q1 2025 pumping station power bill', 132400, 'KPLC-25Q1', 'Bank Transfer'],
+        ['2025-06-15', 'Staff Salaries', 'Q2 2025 operations & customer service payroll', 180000, 'PAY-25Q2', 'Bank Transfer'],
+        ['2025-09-15', 'Equipment & Pipes', 'Q3 2025 smart brass meter replacements', 69000, 'EQP-25Q3', 'Bank Transfer'],
+        ['2025-12-15', 'Maintenance & Repairs', 'Q4 2025 distribution network leak sealing', 62500, 'MNT-25Q4', 'Cash'],
+        ['2026-02-20', 'Electricity & Pumping', 'Q1 2026 main borehole pumping power', 118500, 'KPLC-26Q1', 'Bank Transfer'],
+        ['2026-04-20', 'Staff Salaries', 'Q2 2026 utility team payroll', 156000, 'PAY-26Q2', 'Bank Transfer'],
+        ['2026-06-20', 'Chemicals & Treatment', 'Mid-year water treatment & lab testing', 42000, 'CHM-26Q2', 'Bank Transfer'],
+        ['2026-08-18', 'Maintenance & Repairs', 'August Riverbank leak inspection & valve clamp', 29800, 'MNT-2608', 'M-Pesa']
+    ];
+
+    for (const [dt, cat, desc, amt, ref, method] of expenseSchedule) {
+        rows.push([dt, 'expense', cat, desc, amt, ref, method, 'Completed', 'manual', 'admin']);
+    }
+
+    return rows;
+}
+
+async function seedInitialData() {
     const runQuery = (text, params = []) => (pgPool ? pgPool.query(text, params) : pgliteInstance.query(text, params));
+    const userCountRes = await runQuery('SELECT COUNT(*)::int AS cnt FROM users');
 
     if (userCountRes.rows[0].cnt === 0) {
         const superPass = process.env.SEED_SUPER_ADMIN_PASSWORD || 'SuperAdmin@2026!';
@@ -181,7 +269,7 @@ async function seedInitialData() {
              ($3, $8, 160.00, 182.25, 22.25, 1446.25, 'Unpaid', FALSE, 'admin', NOW() - INTERVAL '12 days'),
              ($4, $9, 440.00, 520.80, 80.80, 6268.00, 'Unpaid', TRUE, 'admin', NOW() - INTERVAL '5 days'),
              ($5, $10, 112.00, 130.00, 18.00, 1170.00, 'Paid', FALSE, 'admin', NOW() - INTERVAL '2 days')
-             RETURNING invoice_id, amount_due, status`,
+             RETURNING invoice_id`,
             [...cIds, ...mIds]
         );
 
@@ -193,33 +281,26 @@ async function seedInitialData() {
             [invRes.rows[0].invoice_id, invRes.rows[1].invoice_id, invRes.rows[4].invoice_id]
         );
 
-        // 6 months of realistic financial management data
-        await runQuery(`
-            INSERT INTO financial_transactions (transaction_date, type, category, description, amount, reference_code, payment_method, status, source, created_by) VALUES
-            (CURRENT_DATE - INTERVAL '155 days', 'income', 'Water Billing', 'Monthly Zone A & Central water collections', 142500.00, 'COLL-2026-06', 'M-Pesa', 'Reconciled', 'manual', 'superadmin'),
-            (CURRENT_DATE - INTERVAL '150 days', 'expense', 'Electricity & Pumping', 'Borehole pump station grid power bill', 38400.00, 'KPLC-0626', 'Bank Transfer', 'Reconciled', 'manual', 'admin'),
-            (CURRENT_DATE - INTERVAL '145 days', 'expense', 'Staff Salaries', 'Field technicians & billing operators payroll', 52000.00, 'PAY-2026-06', 'Bank Transfer', 'Reconciled', 'manual', 'superadmin'),
-            (CURRENT_DATE - INTERVAL '125 days', 'income', 'Water Billing', 'Monthly subscriber tariff settlements', 158900.00, 'COLL-2026-07', 'M-Pesa', 'Reconciled', 'manual', 'admin'),
-            (CURRENT_DATE - INTERVAL '122 days', 'income', 'Connection Fees', 'New residential meter installation fees (4 units)', 24000.00, 'CONN-0726', 'M-Pesa', 'Completed', 'manual', 'admin'),
-            (CURRENT_DATE - INTERVAL '118 days', 'expense', 'Maintenance & Repairs', 'Mainline HDPE pipe joint replacement — Hillside', 29500.00, 'MNT-7712', 'Cash', 'Completed', 'manual', 'admin'),
-            (CURRENT_DATE - INTERVAL '95 days', 'income', 'Water Billing', 'August cycle billed water revenue', 169400.00, 'COLL-2026-08', 'M-Pesa', 'Reconciled', 'manual', 'admin'),
-            (CURRENT_DATE - INTERVAL '90 days', 'expense', 'Chemicals & Treatment', 'Chlorine & water quality testing reagents', 18200.00, 'CHM-0826', 'Bank Transfer', 'Completed', 'manual', 'admin'),
-            (CURRENT_DATE - INTERVAL '85 days', 'expense', 'Electricity & Pumping', 'Main booster station power tariff', 41200.00, 'KPLC-0826', 'Bank Transfer', 'Reconciled', 'manual', 'admin'),
-            (CURRENT_DATE - INTERVAL '65 days', 'income', 'Water Billing', 'September subscriber payments', 184200.00, 'COLL-2026-09', 'M-Pesa', 'Reconciled', 'manual', 'admin'),
-            (CURRENT_DATE - INTERVAL '60 days', 'expense', 'Staff Salaries', 'September staff payroll & field allowances', 56000.00, 'PAY-2026-09', 'Bank Transfer', 'Reconciled', 'manual', 'superadmin'),
-            (CURRENT_DATE - INTERVAL '55 days', 'expense', 'Equipment & Pipes', 'Smart brass water meters bulk restock', 44000.00, 'EQP-0926', 'Bank Transfer', 'Completed', 'manual', 'admin'),
-            (CURRENT_DATE - INTERVAL '35 days', 'income', 'Water Billing', 'October subscriber billing collections', 201800.00, 'COLL-2026-10', 'M-Pesa', 'Completed', 'manual', 'admin'),
-            (CURRENT_DATE - INTERVAL '32 days', 'income', 'Grants & Subsidies', 'County rural water infrastructure maintenance grant', 65000.00, 'GRNT-1026', 'Bank Transfer', 'Reconciled', 'manual', 'superadmin'),
-            (CURRENT_DATE - INTERVAL '28 days', 'expense', 'Electricity & Pumping', 'October pumping station electricity', 43600.00, 'KPLC-1026', 'Bank Transfer', 'Completed', 'manual', 'admin'),
-            (CURRENT_DATE - INTERVAL '20 days', 'expense', 'Maintenance & Repairs', 'Valve calibration & Riverbank leak seal', 19800.00, 'MNT-1026', 'M-Pesa', 'Completed', 'manual', 'admin'),
-            (CURRENT_DATE - INTERVAL '10 days', 'income', 'Water Billing', 'Early November collections batch', 118500.00, 'COLL-2026-11A', 'M-Pesa', 'Completed', 'manual', 'admin'),
-            (CURRENT_DATE - INTERVAL '5 days', 'expense', 'Office & Admin', 'SMS gateway credits & cloud hosting', 8500.00, 'ADM-1126', 'Card', 'Completed', 'manual', 'admin')
-        `);
+        const txRows = buildHistoricalSeedRows();
+        const placeholders = [];
+        const values = [];
+        txRows.forEach((row, idx) => {
+            const base = idx * 10;
+            placeholders.push(`($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}, $${base + 7}, $${base + 8}, $${base + 9}, $${base + 10})`);
+            values.push(...row);
+        });
+
+        await runQuery(
+            `INSERT INTO financial_transactions
+             (transaction_date, type, category, description, amount, reference_code, payment_method, status, source, created_by)
+             VALUES ${placeholders.join(', ')}`,
+            values
+        );
 
         await runQuery(
             `INSERT INTO system_logs (actor_username, actor_role, action, entity_type, entity_id, severity, details) VALUES
              ('system', 'system', 'SYSTEM_BOOTSTRAP', 'database', 'schema', 'INFO', $1)`,
-            [JSON.stringify({ message: 'Initial Kahungu Water schema & baseline records initialized' })]
+            [JSON.stringify({ message: 'Initialized Kahungu Water Project 2023–2026 ledger, meters, and leak radar baseline' })]
         );
     }
 }

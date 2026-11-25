@@ -5,15 +5,20 @@
     --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 }
 
-body {
+html, body {
     font-family: var(--font-sans);
     background-color: #f8fafc;
     color: #0f172a;
     -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
 }
 
 .font-mono-code {
     font-family: var(--font-mono);
+}
+
+.tabular-nums {
+    font-variant-numeric: tabular-nums;
 }
 
 /* Custom subtle scrollbars */
@@ -34,7 +39,7 @@ body {
 
 /* Smooth fade-in for view transitions */
 .view-panel {
-    animation: fadeSlideIn 0.2s ease-out;
+    animation: fadeSlideIn 0.18s ease-out;
 }
 
 @keyframes fadeSlideIn {
@@ -67,4 +72,19 @@ body {
         opacity: 1;
         transform: translateY(0) scale(1);
     }
+}
+
+/* Consistent touch-friendly inputs on mobile without Safari auto-zoom */
+@media (max-width: 640px) {
+    input, select, textarea {
+        font-size: 16px !important;
+    }
+    button {
+        min-height: 36px;
+    }
+}
+
+/* Safe area bottom padding for mobile bottom navigation */
+.safe-bottom-nav {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
 }
