@@ -108,3 +108,41 @@ CREATE INDEX IF NOT EXISTS idx_finance_date ON financial_transactions(transactio
 CREATE INDEX IF NOT EXISTS idx_finance_type ON financial_transactions(type);
 CREATE INDEX IF NOT EXISTS idx_logs_created_at ON system_logs(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_logs_action ON system_logs(action);
+
+-- =========================================================================
+-- Sales analysis: reported quarterly totals (Analysis workbook / Sales PDF).
+-- Monthly figures are written to financial_transactions (same convention as
+-- the monthly matrix import: categories "Direct Sales", "New Connections",
+-- "Meter Payments"; reference MTR-/CON-/DIR-YYYY-MM).
+-- =========================================================================
+CREATE TABLE IF NOT EXISTS quarterly_reports (
+    report_id SERIAL PRIMARY KEY,
+    period_year SMALLINT NOT NULL,
+    quarter SMALLINT NOT NULL CHECK (quarter BETWEEN 1 AND 4),
+    direct_sales NUMERIC(14,2),
+    new_connections NUMERIC(14,2),
+    meter_payment NUMERIC(14,2),
+    source VARCHAR(255),
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (period_year, quarter)
+);
+
+CREATE INDEX IF NOT EXISTS idx_finance_category_ref ON financial_transactions(category, reference_code);
+
+-- =========================================================================
+-- Meter gauge photos (reconciliation). Stored in the database so they work on
+-- serverless hosts where local disk is not persistent.
+-- =========================================================================
+CREATE TABLE IF NOT EXISTS meter_photos (
+    photo_id SERIAL PRIMARY KEY,
+    meter_id INT NOT NULL REFERENCES meters(meter_id) ON DELETE CASCADE,
+    mime_type VARCHAR(40) NOT NULL,
+    image_data BYTEA NOT NULL,
+    size_bytes INT NOT NULL,
+    gauge_reading NUMERIC(12,2),
+    note VARCHAR(255),
+    captured_by VARCHAR(100),
+    captured_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_meter_photos_meter ON meter_photos(meter_id, captured_at DESC);

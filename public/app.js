@@ -21,6 +21,10 @@ const state = {
     transactions: [],
     importFile: null,
     importPreview: null,
+    importMode: 'analysis',
+    recon: { items: [] },
+    gallery: { urls: [], meterId: null },
+    capture: { meterId: null, file: null, stream: null },
     charts: {}
 };
 
@@ -289,6 +293,7 @@ const VIEW_META = {
     operations: { title: 'Water Operations', subtitle: 'Subscribers, meter hardware registry & leak telemetry' },
     invoices: { title: 'Invoices & Billing', subtitle: 'Billed utility statements and cash collection settlements' },
     logs: { title: 'System Audit Logs', subtitle: 'Tamper-evident security & data manipulation trail (Super Admin)' },
+    reconcile: { title: 'Meter Reconciliation', subtitle: 'Gauge photos confirm each client\'s allocated meter and reading' },
     users: { title: 'Users & RBAC Control', subtitle: 'Provision staff accounts and assign permission roles' }
 };
 
@@ -346,6 +351,10 @@ function refreshCurrentView() {
         case 'finance':
             loadFinanceTransactions();
             loadImportBatches();
+            loadCollectionMonitor();
+            break;
+        case 'reconcile':
+            loadReconciliation();
             break;
         case 'operations':
             loadCustomers();
@@ -890,6 +899,8 @@ function downloadFinanceExport(format) {
 function openSpreadsheetImportModal() {
     state.importFile = null;
     state.importPreview = null;
+    document.getElementById('analysis-result').classList.add('hidden');
+    setImportMode(state.importMode || 'analysis');
     document.getElementById('import-file-input').value = '';
     document.getElementById('import-file-label').textContent = 'Tap or drag & drop an Excel / CSV spreadsheet';
     document.getElementById('import-preview-section').classList.add('hidden');
@@ -898,6 +909,47 @@ function openSpreadsheetImportModal() {
     const modal = document.getElementById('import-modal');
     modal.classList.remove('hidden');
     modal.classList.add('flex');
+}
+
+function setImportMode(mode) {
+    state.importMode = mode;
+    const on = 'px-3 py-1.5 rounded-lg bg-slate-900 text-white shadow-sm';
+    const off = 'px-3 py-1.5 rounded-lg text-slate-600 hover:text-slate-900';
+    document.getElementById('import-mode-analysis').className = mode === 'analysis' ? on : off;
+    document.getElementById('import-mode-ledger').className = mode === 'ledger' ? on : off;
+    document.getElementById('analysis-year-wrap').classList.toggle('hidden', mode !== 'analysis');
+    document.getElementById('analysis-help').classList.toggle('hidden', mode !== 'analysis');
+    document.getElementById('import-file-input').accept = mode === 'analysis' ? '.xlsx,.xls,.csv,.pdf' : '.xlsx,.xls,.csv';
+    document.getElementById('import-file-label').textContent = mode === 'analysis'
+        ? 'Tap or drag & drop the Analysis workbook or Sales PDF'
+        : 'Tap or drag & drop an Excel / CSV spreadsheet';
+    document.getElementById('import-preview-section').classList.toggle('hidden', mode === 'analysis' || !state.importPreview);
+}
+
+// Sales analysis: the server finds the Month tables and quarter blocks itself and writes them to the ledger.
+async function runAnalysisImport(file) {
+    const box = document.getElementById('analysis-result');
+    const showBox = (cls, html) => { box.className = `text-sm rounded-xl px-4 py-3 border ${cls}`; box.innerHTML = html; };
+    showBox('bg-sky-50 border-sky-200 text-sky-900', `Reading <b>${esc(file.name)}</b>…`);
+    document.getElementById('import-file-label').textContent = `Selected: ${file.name} (${(file.size / 1024).toFixed(1)} KB)`;
+    const formData = new FormData();
+    formData.append('file', file);
+    const startYear = document.getElementById('analysis-start-year').value.trim();
+    const qs = startYear ? `?startYear=${encodeURIComponent(startYear)}` : '';
+    try {
+        const d = await apiFetch(`/api/revenue/import-analysis${qs}`, { method: 'POST', body: formData });
+        const x = d.detected || {};
+        const warn = (d.warnings || []).map((w) => `<div class="text-xs text-amber-800">⚠ ${esc(w)}</div>`).join('');
+        showBox('bg-emerald-50 border-emerald-200 text-emerald-900',
+            `<b>Imported ${esc(d.filename)}</b> (${d.format === 'pdf' ? 'PDF report' : 'workbook'}).<br>` +
+            `Found <b>${x.monthlyRows}</b> monthly row(s) and <b>${x.quarterlyRows}</b> quarter(s)` +
+            (x.years?.length ? `, years ${x.years.join(', ')}` : '') + '.<br>' +
+            `Ledger: ${x.ledgerInserted} added, ${x.ledgerUpdated} updated.` + (warn ? `<div class="mt-2 space-y-1">${warn}</div>` : ''));
+        showToast('Sales analysis imported.', 'success');
+        await Promise.allSettled([loadFinanceTransactions(), loadImportBatches(), loadCollectionMonitor(), loadFinanceAnalytics()]);
+    } catch (err) {
+        showBox('bg-rose-50 border-rose-200 text-rose-800', `❌ ${esc(err.message)}`);
+    }
 }
 
 function closeImportModal() {
@@ -927,6 +979,7 @@ function setupDropzone() {
 }
 
 async function handleSelectedSpreadsheet(file, customMapping = null) {
+    if (state.importMode === 'analysis') return runAnalysisImport(file);
     state.importFile = file;
     document.getElementById('import-file-label').textContent = `Selected: ${file.name} (${(file.size / 1024).toFixed(1)} KB)`;
 
@@ -1584,3 +1637,322 @@ document.getElementById('generic-modal-form').addEventListener('submit', async (
         showToast(err.message, 'error');
     }
 });
+
+
+// =========================================================================
+// COLLECTION MONITOR (meter payments vs average, quarterly quota)
+// =========================================================================
+
+async function loadCollectionMonitor() {
+    if (!state.token) return;
+    const pct = parseFloat(document.getElementById('monitor-threshold')?.value) || 90;
+    const win = document.getElementById('monitor-window')?.value || '';
+    const qs = new URLSearchParams({ threshold: (pct / 100).toFixed(2) });
+    if (win) qs.set('months', win);
+    try {
+        const d = await apiFetch(`/api/revenue/monitor?${qs}`);
+        const tile = (icon, label, value, tone) => `
+            <div class="flex items-center gap-3 rounded-xl border border-slate-200 p-3">
+                <div class="w-9 h-9 rounded-lg ${tone} flex items-center justify-center text-base">${icon}</div>
+                <div><p class="text-sm font-bold text-slate-900">${value}</p><p class="text-[10px] font-semibold uppercase tracking-wider text-slate-500">${label}</p></div>
+            </div>`;
+        document.getElementById('monitor-kpis').innerHTML = [
+            tile('📊', 'Average meter payment / month', formatKES(d.averageMeterPayment), 'bg-sky-100'),
+            tile('🎯', `Flag floor (${Math.round(d.threshold * 100)}% of avg)`, formatKES(d.floor), 'bg-violet-100'),
+            tile('🚩', 'Under-collected months', `${d.flaggedMonths} of ${d.monthsRecorded}`, d.flaggedMonths ? 'bg-rose-100' : 'bg-emerald-100'),
+            tile('📉', 'Under-quota quarters', d.flaggedQuarters, d.flaggedQuarters ? 'bg-rose-100' : 'bg-emerald-100'),
+        ].join('');
+
+        const months = d.months;
+        if (state.charts.monitor) state.charts.monitor.destroy();
+        const canvas = document.getElementById('chart-monitor');
+        if (canvas && typeof Chart !== 'undefined') {
+            state.charts.monitor = new Chart(canvas, {
+                type: 'bar',
+                data: {
+                    labels: months.map((m) => `${String(m.period_month).padStart(2, '0')}/${String(m.period_year).slice(2)}`),
+                    datasets: [
+                        { type: 'bar', label: 'Meter payment (KES)', data: months.map((m) => m.meter_payment), borderRadius: 6,
+                          backgroundColor: months.map((m) => m.status === 'Under-collected' ? '#f43f5e' : m.status === 'No data' ? '#cbd5e1' : '#0ea5e9') },
+                        { type: 'line', label: 'Average', data: months.map(() => d.averageMeterPayment), borderColor: '#0f172a', borderDash: [6, 4], pointRadius: 0 },
+                        { type: 'line', label: 'Flag floor', data: months.map(() => d.floor), borderColor: '#f97316', pointRadius: 0 },
+                    ],
+                },
+                options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } } },
+            });
+        }
+
+        const badge = (st) => {
+            const cls = st === 'Under-collected' ? 'bg-rose-50 text-rose-700 border-rose-200'
+                : st === 'OK' ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                : st === 'In progress' ? 'bg-sky-50 text-sky-700 border-sky-200' : 'bg-slate-100 text-slate-500 border-slate-200';
+            return `<span class="inline-flex px-2 py-0.5 rounded-full border text-[10px] font-bold ${cls}">${st}</span>`;
+        };
+        const monthName = (y, m) => new Date(Date.UTC(y, m - 1, 1)).toLocaleString('en', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+        document.getElementById('monitor-months-body').innerHTML = months.slice().reverse().map((m) => `
+            <tr class="${m.status === 'Under-collected' ? 'bg-rose-50/50' : ''}">
+                <td class="px-3 py-2 font-semibold text-slate-800">${monthName(m.period_year, m.period_month)}</td>
+                <td class="px-3 py-2 text-right">${m.meter_payment === null ? '—' : formatKES(m.meter_payment)}</td>
+                <td class="px-3 py-2 text-right ${m.variancePct !== null && m.variancePct < 0 ? 'text-rose-600' : 'text-slate-600'}">${m.variancePct === null ? '—' : `${m.variancePct > 0 ? '+' : ''}${m.variancePct}%`}</td>
+                <td class="px-3 py-2">${badge(m.status)}</td>
+            </tr>`).join('') || '<tr><td colspan="4" class="px-3 py-4 text-center text-slate-400">No monthly data yet. Import a sales analysis file.</td></tr>';
+        document.getElementById('monitor-quarters-body').innerHTML = d.quarters.slice().reverse().map((q) => `
+            <tr class="${q.status === 'Under-collected' ? 'bg-rose-50/50' : ''}">
+                <td class="px-3 py-2 font-semibold text-slate-800">Q${q.quarter} ${q.period_year}</td>
+                <td class="px-3 py-2 text-right">${formatKES(q.total)}</td>
+                <td class="px-3 py-2 text-right">${q.quota === null ? '—' : formatKES(q.quota)}</td>
+                <td class="px-3 py-2">${badge(q.status)}</td>
+            </tr>`).join('') || '<tr><td colspan="4" class="px-3 py-4 text-center text-slate-400">No quarterly reports yet.</td></tr>';
+    } catch (err) {
+        document.getElementById('monitor-kpis').innerHTML = `<p class="text-xs text-rose-700">${esc(err.message)}</p>`;
+    }
+}
+
+// =========================================================================
+// METER GAUGE RECONCILIATION
+// =========================================================================
+
+const RECON_PILL = {
+    'Confirmed': 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    'Mismatch': 'bg-rose-50 text-rose-700 border-rose-200',
+    'Stale photo': 'bg-amber-50 text-amber-700 border-amber-200',
+    'Missing photo': 'bg-slate-100 text-slate-500 border-slate-200',
+};
+
+async function loadReconciliation() {
+    if (!state.token) return;
+    try {
+        const d = await apiFetch('/api/reconciliation');
+        state.recon = d;
+        const sm = d.summary;
+        const tile = (icon, label, value, tone) => `
+            <div class="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+                <div class="w-10 h-10 rounded-xl ${tone} flex items-center justify-center text-lg">${icon}</div>
+                <div><p class="text-xl font-extrabold text-slate-900">${value}</p><p class="text-[10px] font-bold uppercase tracking-wider text-slate-500">${label}</p></div>
+            </div>`;
+        document.getElementById('recon-kpis').innerHTML = [
+            tile('👥', 'Meters', sm.total, 'bg-sky-100'),
+            tile('✅', 'Confirmed', sm.confirmed, 'bg-emerald-100'),
+            tile('⚠️', 'Mismatch', sm.mismatch, 'bg-rose-100'),
+            tile('🕒', 'Stale photos', sm.stale, 'bg-amber-100'),
+            tile('📷', 'Missing photo', sm.missing, 'bg-slate-200'),
+        ].join('');
+        renderReconciliation();
+    } catch (err) {
+        document.getElementById('recon-body').innerHTML = `<tr><td colspan="7" class="px-3 py-4 text-center text-rose-700">${esc(err.message)}</td></tr>`;
+    }
+}
+
+function renderReconciliation() {
+    const f = document.getElementById('recon-filter').value;
+    const q = document.getElementById('recon-search').value.trim().toLowerCase();
+    const rows = (state.recon.items || []).filter((r) =>
+        (!f || r.status === f) && `${r.meterNumber} ${r.customerName || ''} ${r.accountNumber || ''}`.toLowerCase().includes(q));
+    const { canAdd, canDelete } = state.permissions;
+    document.getElementById('recon-body').innerHTML = rows.map((r) => {
+        const photo = r.latestPhoto;
+        const gauge = !photo ? '—'
+            : photo.gaugeReading === null ? '<span class="text-slate-400">not noted</span>'
+            : `<b>${Number(photo.gaugeReading).toLocaleString()}</b>${r.difference ? ` <span class="${r.difference > 0 ? 'text-rose-600' : 'text-slate-500'}">(${r.difference > 0 ? '+' : ''}${r.difference})</span>` : ''}`;
+        const when = photo ? `${formatDateTime(photo.capturedAt)} <span class="text-slate-400">· ${r.ageDays}d</span>` : '—';
+        return `
+            <tr class="hover:bg-slate-50/60">
+                <td class="px-3 py-2"><span class="font-mono font-bold bg-slate-100 px-2 py-0.5 rounded-md">${esc(r.meterNumber)}</span></td>
+                <td class="px-3 py-2"><p class="font-semibold text-slate-800">${esc(r.customerName || 'Unassigned')}</p><p class="text-[10px] text-slate-400">${esc(r.accountNumber || '')}</p></td>
+                <td class="px-3 py-2 text-right">${Number(r.recordedReading).toLocaleString()}</td>
+                <td class="px-3 py-2 text-right">${gauge}</td>
+                <td class="px-3 py-2"><span class="inline-flex px-2 py-0.5 rounded-full border text-[10px] font-bold ${RECON_PILL[r.status] || ''}">${esc(r.status)}</span></td>
+                <td class="px-3 py-2 whitespace-nowrap">${when}</td>
+                <td class="px-3 py-2 text-right whitespace-nowrap">
+                    ${canAdd ? `<button onclick="openCaptureModal(${r.meterId})" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-semibold">Capture</button>` : ''}
+                    <button onclick="openGallery(${r.meterId})" class="ml-1 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold">Photos (${r.photoCount})</button>
+                </td>
+            </tr>`;
+    }).join('') || `<tr><td colspan="7" class="px-3 py-4 text-center text-slate-400">${canAdd ? 'No meters match. Register meters under Customers & Meters.' : 'No meters match.'}</td></tr>`;
+    void canDelete;
+}
+
+function currentReconMeter(meterId) {
+    return (state.recon.items || []).find((x) => x.meterId === meterId);
+}
+
+function stopLiveCamera() {
+    const cap = state.capture;
+    if (cap.stream) { cap.stream.getTracks().forEach((t) => t.stop()); cap.stream = null; }
+    const v = document.getElementById('cap-video');
+    v.srcObject = null; v.classList.add('hidden');
+    document.getElementById('cap-snap').classList.add('hidden');
+}
+
+function resetCapture() {
+    stopLiveCamera();
+    state.capture.file = null;
+    const img = document.getElementById('cap-preview');
+    if (img.src && img.src.startsWith('blob:')) URL.revokeObjectURL(img.src);
+    img.removeAttribute('src'); img.classList.add('hidden');
+    document.getElementById('cap-placeholder').classList.remove('hidden');
+    document.getElementById('cap-retake').classList.add('hidden');
+    document.getElementById('cap-save').disabled = true;
+    document.getElementById('cap-error').classList.add('hidden');
+    document.getElementById('cap-file').value = '';
+}
+
+function openCaptureModal(meterId) {
+    const r = currentReconMeter(meterId);
+    if (!r) return;
+    state.capture.meterId = meterId;
+    resetCapture();
+    document.getElementById('cap-sub').textContent = `${r.meterNumber} · ${r.customerName || 'Unassigned client'} · recorded ${Number(r.recordedReading).toLocaleString()} units`;
+    document.getElementById('cap-gauge').value = '';
+    document.getElementById('cap-note').value = '';
+    const m = document.getElementById('capture-modal');
+    m.classList.remove('hidden'); m.classList.add('flex');
+}
+
+function closeCaptureModal() {
+    stopLiveCamera();
+    const m = document.getElementById('capture-modal');
+    m.classList.add('hidden'); m.classList.remove('flex');
+}
+
+async function openLiveCamera() {
+    if (!navigator.mediaDevices?.getUserMedia) {
+        showToast('Live camera is not available here. Use "Choose / take photo".', 'error');
+        return;
+    }
+    try {
+        state.capture.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+        const v = document.getElementById('cap-video');
+        v.srcObject = state.capture.stream; v.classList.remove('hidden');
+        document.getElementById('cap-snap').classList.remove('hidden');
+        document.getElementById('cap-placeholder').classList.add('hidden');
+    } catch {
+        showToast('Camera permission was denied or no camera was found. Use "Choose / take photo".', 'error');
+    }
+}
+
+function snapLiveCamera() {
+    const v = document.getElementById('cap-video');
+    if (!v.videoWidth) return;
+    const c = document.createElement('canvas');
+    c.width = v.videoWidth; c.height = v.videoHeight;
+    c.getContext('2d').drawImage(v, 0, 0);
+    c.toBlob((blob) => { if (blob) setCapturedFile(new File([blob], `gauge-${Date.now()}.jpg`, { type: 'image/jpeg' })); }, 'image/jpeg', 0.92);
+}
+
+function pickCapturedFile(event) {
+    const f = event.target.files?.[0];
+    if (f) setCapturedFile(f);
+}
+
+function setCapturedFile(file) {
+    state.capture.file = file;
+    const img = document.getElementById('cap-preview');
+    img.src = URL.createObjectURL(file); img.classList.remove('hidden');
+    document.getElementById('cap-placeholder').classList.add('hidden');
+    document.getElementById('cap-retake').classList.remove('hidden');
+    document.getElementById('cap-save').disabled = false;
+    stopLiveCamera();
+}
+
+// Downscale large phone photos (max 1600px JPEG) so uploads stay well under the body limit.
+async function shrinkImage(file, maxDim = 1600, quality = 0.8) {
+    if (file.size <= 600 * 1024 && /jpeg|png|webp/.test(file.type)) return file;
+    const url = URL.createObjectURL(file);
+    try {
+        const img = await new Promise((resolve, reject) => { const i = new Image(); i.onload = () => resolve(i); i.onerror = reject; i.src = url; });
+        const scale = Math.min(1, maxDim / Math.max(img.naturalWidth, img.naturalHeight));
+        const c = document.createElement('canvas');
+        c.width = Math.round(img.naturalWidth * scale); c.height = Math.round(img.naturalHeight * scale);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        const blob = await new Promise((resolve) => c.toBlob(resolve, 'image/jpeg', quality));
+        return new File([blob], 'gauge.jpg', { type: 'image/jpeg' });
+    } finally { URL.revokeObjectURL(url); }
+}
+
+async function saveCapturedPhoto() {
+    const meterId = state.capture.meterId;
+    if (!state.capture.file || !meterId) return;
+    const btn = document.getElementById('cap-save');
+    btn.disabled = true; btn.textContent = 'Saving…';
+    try {
+        const file = await shrinkImage(state.capture.file);
+        const fd = new FormData();
+        fd.append('photo', file, file.name);
+        const gauge = document.getElementById('cap-gauge').value;
+        const note = document.getElementById('cap-note').value.trim();
+        if (gauge !== '') fd.append('gauge_reading', gauge);
+        if (note) fd.append('note', note);
+        await apiFetch(`/api/meters/${meterId}/photos`, { method: 'POST', body: fd });
+        closeCaptureModal();
+        showToast('Gauge photo saved.', 'success');
+        loadReconciliation();
+    } catch (err) {
+        const el = document.getElementById('cap-error');
+        el.textContent = err.message; el.classList.remove('hidden');
+    } finally {
+        btn.disabled = !state.capture.file; btn.textContent = 'Save photo';
+    }
+}
+
+// ---- gallery (photos are fetched with the auth header, then shown as blob URLs)
+function revokeGalleryUrls() {
+    state.gallery.urls.forEach((u) => URL.revokeObjectURL(u));
+    state.gallery.urls = [];
+}
+
+async function openGallery(meterId) {
+    const r = currentReconMeter(meterId);
+    if (!r) return;
+    state.gallery.meterId = meterId;
+    document.getElementById('gal-title').textContent = `Photos · ${r.meterNumber}`;
+    document.getElementById('gal-sub').textContent = `${r.customerName || 'Unassigned client'} · recorded ${Number(r.recordedReading).toLocaleString()} units`;
+    const grid = document.getElementById('gal-grid');
+    grid.innerHTML = '<p class="text-xs text-slate-400 col-span-full">Loading…</p>';
+    const m = document.getElementById('gallery-modal');
+    m.classList.remove('hidden'); m.classList.add('flex');
+    try {
+        const photos = await apiFetch(`/api/meters/${meterId}/photos`);
+        revokeGalleryUrls();
+        if (!photos.length) {
+            grid.innerHTML = '<p class="text-xs text-slate-400 col-span-full">No photos yet.</p>';
+            return;
+        }
+        const cards = await Promise.all(photos.map(async (p) => {
+            const res = await fetch(`/api/photos/${p.photo_id}`, { headers: { Authorization: `Bearer ${state.token}` } });
+            if (!res.ok) throw new Error(`Could not load photo #${p.photo_id}`);
+            const url = URL.createObjectURL(await res.blob());
+            state.gallery.urls.push(url);
+            const gauge = p.gauge_reading === null ? 'gauge not noted' : `gauge ${Number(p.gauge_reading).toLocaleString()}`;
+            return `
+                <div class="rounded-xl overflow-hidden border border-slate-200 bg-slate-50">
+                    <img src="${url}" class="w-full h-32 object-cover" alt="Gauge photo">
+                    <div class="p-2 text-[11px] space-y-0.5">
+                        <p class="font-bold text-slate-700">${formatDateTime(p.captured_at)}</p>
+                        <p class="text-slate-500">${esc(gauge)}</p>
+                        <p class="text-slate-400 truncate">${esc(p.captured_by || '')}${p.note ? ' · ' + esc(p.note) : ''}</p>
+                        ${state.permissions.canDelete ? `<button onclick="deleteGalleryPhoto(${p.photo_id})" class="text-rose-600 hover:text-rose-800 font-semibold">Delete</button>` : ''}
+                    </div>
+                </div>`;
+        }));
+        grid.innerHTML = cards.join('');
+    } catch (err) {
+        grid.innerHTML = `<p class="text-xs text-rose-700 col-span-full">${esc(err.message)}</p>`;
+    }
+}
+
+function closeGallery() {
+    const m = document.getElementById('gallery-modal');
+    m.classList.add('hidden'); m.classList.remove('flex');
+    revokeGalleryUrls();
+}
+
+async function deleteGalleryPhoto(photoId) {
+    if (!confirm('Delete this gauge photo? This cannot be undone.')) return;
+    try {
+        await apiFetch(`/api/photos/${photoId}`, { method: 'DELETE' });
+        showToast('Photo deleted.', 'success');
+        await openGallery(state.gallery.meterId);
+        loadReconciliation();
+    } catch (err) { showToast(err.message, 'error'); }
+}

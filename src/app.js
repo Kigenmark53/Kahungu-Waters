@@ -10,6 +10,8 @@ const meterRoutes = require('./routes/meters');
 const billingRoutes = require('./routes/billing');
 const financeRoutes = require('./routes/finance');
 const logRoutes = require('./routes/logs');
+const revenueRoutes = require('./routes/revenue');
+const reconciliationRoutes = require('./routes/reconciliation');
 
 function createApp() {
     const app = express();
@@ -62,6 +64,8 @@ function createApp() {
     app.use('/api/meters', meterRoutes);
     app.use('/api', billingRoutes);
     app.use('/api/finance', financeRoutes);
+    app.use('/api/revenue', revenueRoutes);
+    app.use('/api', reconciliationRoutes);
     app.use('/api/logs', logRoutes);
 
     // 404 for unknown API paths

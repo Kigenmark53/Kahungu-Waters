@@ -14,19 +14,17 @@
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.3.15",
-    "@prisma/client": "^7.8.0",
     "bcryptjs": "^3.0.3",
     "dotenv": "^17.4.2",
     "express": "^5.2.1",
     "jsonwebtoken": "^9.0.3",
     "multer": "^2.1.1",
-    "mysql2": "^3.22.4",
+    "pdf-parse": "^1.1.1",
     "pg": "^8.21.0",
     "redis": "^5.12.1",
     "xlsx": "^0.18.5"
   },
   "devDependencies": {
-    "prisma": "^7.8.0",
     "tsx": "^4.22.4"
   }
 }
