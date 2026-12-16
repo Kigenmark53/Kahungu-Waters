@@ -9,7 +9,7 @@ process.env.JWT_SECRET = 'test_jwt_secret_kahungu_2026';
 
 const { createApp } = require('../src/app');
 const db = require('../src/config/db');
-const cache = require('../src/config/cache');
+const { createTestAccounts } = require('./fixtures');
 
 let server;
 let baseUrl;
@@ -36,6 +36,7 @@ async function req(path, { method = 'GET', token = null, body = null, headers = 
 
 test.before(async () => {
     await db.initDb();
+    await createTestAccounts();
     const app = createApp();
     server = http.createServer(app);
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -61,7 +62,6 @@ test.after(async () => {
     if (server) {
         await new Promise((resolve) => server.close(resolve));
     }
-    await cache.closeCache();
     await db.closeDb();
 });
 

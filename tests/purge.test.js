@@ -7,11 +7,9 @@ process.env.JWT_SECRET = 'test_jwt_secret_kahungu_2026';
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const db = require('../src/config/db');
-const cache = require('../src/config/cache');
 const { purgeDemoData } = require('../scripts/purge-demo-data');
 
 test.after(async () => {
-    await cache.closeCache();
     await db.closeDb();
 });
 

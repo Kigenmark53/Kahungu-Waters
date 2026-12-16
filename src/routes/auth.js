@@ -7,19 +7,6 @@ const { logAuditEvent } = require('../middleware/auditLogger');
 
 const router = express.Router();
 
-function isDemoMode() {
-    if (process.env.DEMO_MODE === 'false') return false;
-    if (process.env.DEMO_MODE === 'true') return true;
-    return process.env.NODE_ENV !== 'production';
-}
-
-router.get('/demo-status', (req, res) => {
-    res.json({
-        demoMode: isDemoMode(),
-        dbMode: db.getDbMode()
-    });
-});
-
 router.post('/login', async (req, res) => {
     const { username, password } = req.body || {};
     if (!username || !password) {
