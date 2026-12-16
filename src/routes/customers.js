@@ -1,9 +1,17 @@
 const express = require('express');
+const multer = require('multer');
+const XLSX = require('xlsx');
 const db = require('../config/db');
 const { authenticateToken, authorizeRoles } = require('../middleware/auth');
 const { logAuditEvent } = require('../middleware/auditLogger');
+const { parseCustomerSheet } = require('../../lib/customers');
 
 const router = express.Router();
+
+const upload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 4 * 1024 * 1024 }
+});
 
 router.get('/', authenticateToken, authorizeRoles('super_admin', 'admin', 'user'), async (req, res) => {
     const { search } = req.query;
@@ -124,6 +132,121 @@ router.delete('/:id', authenticateToken, authorizeRoles('super_admin'), async (r
     } catch (err) {
         res.status(500).json({ error: err.message });
     }
+});
+
+// -------------------------------------------------------------------------
+// Bulk import from Excel / CSV. Re-importing the same file is safe: a row whose
+// account number (or, without one, name + phone) already exists is updated.
+// The import is all-or-nothing: if any row fails in the database, nothing is saved.
+// -------------------------------------------------------------------------
+async function nextFreeAccountNumber(conn) {
+    for (let attempt = 0; attempt < 20; attempt++) {
+        const candidate = `KHG-${Math.floor(1000 + Math.random() * 9000)}`;
+        const taken = await conn.query('SELECT 1 FROM customers WHERE account_number = $1 LIMIT 1', [candidate]);
+        if (taken.rows.length === 0) return candidate;
+    }
+    throw new Error('Could not generate a free account number. Try again.');
+}
+
+router.get('/import/template', authenticateToken, authorizeRoles('super_admin', 'admin'), (req, res) => {
+    const format = req.query.format === 'csv' ? 'csv' : 'xlsx';
+    const sheet = XLSX.utils.aoa_to_sheet([['Account number', 'Full name', 'Phone', 'Location', 'Status']]);
+    sheet['!cols'] = [{ wch: 16 }, { wch: 28 }, { wch: 16 }, { wch: 24 }, { wch: 12 }];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, sheet, 'Customers');
+    const buffer = format === 'csv'
+        ? Buffer.from(XLSX.utils.sheet_to_csv(sheet), 'utf8')
+        : XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+    res.setHeader('Content-Type', format === 'csv' ? 'text/csv; charset=utf-8'
+        : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="customers_template.${format}"`);
+    res.send(buffer);
+});
+
+router.post('/import', authenticateToken, authorizeRoles('super_admin', 'admin'), (req, res, next) => {
+    upload.single('file')(req, res, (err) => {
+        if (err) return res.status(400).json({ error: err.code === 'LIMIT_FILE_SIZE' ? 'File is larger than 4 MB.' : err.message });
+        next();
+    });
+}, async (req, res) => {
+    if (!req.file) return res.status(400).json({ error: 'No file uploaded. Use field name "file".' });
+    const filename = req.file.originalname || 'customers';
+
+    let parsed;
+    try {
+        parsed = parseCustomerSheet(XLSX, req.file.buffer);
+    } catch (e) {
+        return res.status(400).json({ error: 'Could not read file: ' + e.message });
+    }
+    if (!parsed.rows.length) {
+        return res.status(400).json({
+            error: parsed.errors.length ? 'No valid customer rows. Fix the rows listed below and upload again.' : (parsed.warnings[0] || 'No customer rows found.'),
+            errors: parsed.errors,
+            warnings: parsed.warnings,
+        });
+    }
+
+    const counts = { rows: parsed.rows.length, inserted: 0, updated: 0 };
+    let conn;
+    try {
+        conn = await db.connect();
+        await conn.query('BEGIN');
+        for (const row of parsed.rows) {
+            let existing = null;
+            if (row.accountNumber) {
+                const r = await conn.query('SELECT customer_id FROM customers WHERE account_number = $1', [row.accountNumber]);
+                existing = r.rows[0] || null;
+            } else {
+                const r = await conn.query(
+                    'SELECT customer_id FROM customers WHERE phone = $1 AND LOWER(full_name) = LOWER($2) ORDER BY customer_id LIMIT 1',
+                    [row.phone, row.fullName]
+                );
+                existing = r.rows[0] || null;
+            }
+
+            if (existing) {
+                await conn.query(
+                    `UPDATE customers
+                     SET full_name = $1, phone = $2,
+                         account_number = COALESCE($3, account_number),
+                         location = COALESCE(NULLIF($4, ''), location),
+                         status = COALESCE($5, status),
+                         updated_at = CURRENT_TIMESTAMP
+                     WHERE customer_id = $6`,
+                    [row.fullName, row.phone, row.accountNumber, row.location, row.status, existing.customer_id]
+                );
+                counts.updated++;
+            } else {
+                const acct = row.accountNumber || await nextFreeAccountNumber(conn);
+                await conn.query(
+                    `INSERT INTO customers (full_name, phone, account_number, location, status)
+                     VALUES ($1, $2, $3, $4, $5)`,
+                    [row.fullName, row.phone, acct, row.location || '', row.status || 'Active']
+                );
+                counts.inserted++;
+            }
+        }
+        await conn.query('COMMIT');
+    } catch (err) {
+        try { if (conn) await conn.query('ROLLBACK'); } catch {}
+        const duplicate = err.code === '23505';
+        return res.status(duplicate ? 409 : 500).json({
+            error: duplicate
+                ? 'Two rows would create the same account number or phone record. Nothing was imported.'
+                : 'Import failed and nothing was saved: ' + err.message,
+        });
+    } finally {
+        if (conn) conn.release();
+    }
+
+    await logAuditEvent({
+        req, action: 'CUSTOMER_IMPORT', entityType: 'customer', entityId: null,
+        severity: 'INFO', details: { filename, ...counts, skipped: parsed.errors.length },
+    });
+    res.json({
+        status: 'Success', filename, ...counts, skipped: parsed.errors.length,
+        errors: parsed.errors, warnings: parsed.warnings, header: parsed.header,
+    });
 });
 
 module.exports = router;
