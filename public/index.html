@@ -1,313 +1,1011 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Kahungu Waters — Operations Console</title>
-<script src="https://cdn.tailwindcss.com"></script>
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css">
-<script>
-tailwind.config = { theme: { extend: { fontFamily: { sans: ['Inter','sans-serif'], display: ['Plus Jakarta Sans','sans-serif'] }, colors: { brand: {50:'#eff6ff',100:'#dbeafe',500:'#0ea5e9',600:'#0284c7',700:'#0369a1',900:'#0c4a6e'} } } } }
-</script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>Kahungu Water Supplies — Operations &amp; Financial Console</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
+    <link rel="stylesheet" href="/style.css">
 </head>
-<body class="bg-slate-100 font-sans text-slate-800 antialiased">
+<body class="bg-slate-50 text-slate-900 min-h-screen">
 
-<!-- ============ LOGIN ============ -->
-<div id="auth-gate" class="min-h-screen flex">
-  <div class="hidden lg:flex lg:w-[52%] relative overflow-hidden bg-gradient-to-br from-sky-700 via-sky-600 to-cyan-500 text-white flex-col justify-between p-12">
-    <div class="absolute inset-0 opacity-20" style="background:radial-gradient(circle at 20% 20%, white 0, transparent 40%), radial-gradient(circle at 80% 90%, white 0, transparent 45%)"></div>
-    <div class="relative flex items-center gap-3">
-      <div class="w-12 h-12 rounded-2xl bg-white/20 backdrop-blur flex items-center justify-center text-2xl">💧</div>
-      <div><p class="font-display font-800 text-xl leading-none">Kahungu Waters</p><p class="text-sky-100 text-sm mt-1">Water Supplies • Nairobi, Kenya</p></div>
-    </div>
-    <div class="relative">
-      <h2 class="font-display text-4xl xl:text-5xl font-extrabold leading-tight">Every drop,<br>tracked & billed.</h2>
-      <p class="mt-4 text-sky-100 max-w-md">Real-time meter telemetry, leak radar, tiered KES billing and Excel-powered finance — in one modern operations console.</p>
-      <div class="mt-8 grid grid-cols-3 gap-4 max-w-md">
-        <div class="bg-white/15 backdrop-blur rounded-2xl p-4"><p class="text-2xl font-extrabold">24/7</p><p class="text-xs text-sky-100 mt-1">Meter monitoring</p></div>
-        <div class="bg-white/15 backdrop-blur rounded-2xl p-4"><p class="text-2xl font-extrabold">KES</p><p class="text-xs text-sky-100 mt-1">Tiered billing</p></div>
-        <div class="bg-white/15 backdrop-blur rounded-2xl p-4"><p class="text-2xl font-extrabold">Excel</p><p class="text-xs text-sky-100 mt-1">Finance import</p></div>
-      </div>
-    </div>
-    <p class="relative text-xs text-sky-200">MySQL on Aiven • Redis cache • Deployed on Render</p>
-  </div>
-  <div class="flex-1 flex items-center justify-center p-6 bg-white">
-    <div class="w-full max-w-md">
-      <div class="lg:hidden flex items-center gap-3 mb-8"><div class="w-11 h-11 rounded-xl bg-sky-600 text-white flex items-center justify-center text-xl">💧</div><div><p class="font-display font-bold text-lg">Kahungu Waters</p><p class="text-xs text-slate-500">Staff Portal</p></div></div>
-      <h1 class="font-display text-3xl font-extrabold text-slate-900">Welcome back</h1>
-      <p class="text-slate-500 mt-2 text-sm">Sign in to your operations console.</p>
-      <form id="login-form" class="mt-8 space-y-5">
-        <div><label class="text-xs font-bold tracking-wide text-slate-500 uppercase">Username</label>
-          <input id="username" type="text" required placeholder="e.g. kigen_admin" class="mt-2 w-full px-4 py-3.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-sky-500 focus:border-transparent outline-none transition"></div>
-        <div><label class="text-xs font-bold tracking-wide text-slate-500 uppercase">Password</label>
-          <input id="password" type="password" required placeholder="••••••••" class="mt-2 w-full px-4 py-3.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-sky-500 focus:border-transparent outline-none transition"></div>
-        <button class="w-full py-3.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold shadow-lg shadow-sky-600/25 transition active:scale-[0.99]">Sign in →</button>
-      </form>
-      <p id="auth-error" class="hidden mt-4 text-sm font-medium text-red-600 bg-red-50 border border-red-100 rounded-xl px-4 py-3"></p>
-      <p class="mt-6 text-xs text-slate-400 text-center">Default seed: <code class="bg-slate-100 px-1.5 py-0.5 rounded">kigen_admin / AdminSecure2026</code> — change after first login.</p>
-    </div>
-  </div>
-</div>
+    <!-- Toast Container -->
+    <div id="toast-container" class="fixed top-4 sm:top-auto sm:bottom-5 right-4 left-4 sm:left-auto z-[130] flex flex-col gap-2 sm:max-w-sm pointer-events-none"></div>
 
-<!-- ============ APP SHELL ============ -->
-<div id="dashboard-view" class="hidden min-h-screen lg:flex">
-  <!-- Sidebar -->
-  <aside id="sidebar" class="fixed lg:static z-40 inset-y-0 left-0 w-72 bg-slate-900 text-slate-300 flex flex-col -translate-x-full lg:translate-x-0 transition-transform duration-300">
-    <div class="p-6 flex items-center gap-3 border-b border-white/10">
-      <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-sky-400 to-cyan-500 flex items-center justify-center text-xl shadow-lg shadow-sky-500/30">💧</div>
-      <div><p class="font-display font-bold text-white leading-none">Kahungu Waters</p><p class="text-[11px] text-slate-400 mt-1 tracking-wide uppercase">Operations Console</p></div>
-    </div>
-    <nav class="flex-1 p-4 space-y-1 overflow-y-auto" id="nav">
-      <p class="px-3 pt-2 pb-1 text-[10px] font-bold tracking-[0.15em] text-slate-500 uppercase">Overview</p>
-      <button data-tab="dashboard" class="nav-btn active">📊 Dashboard</button>
-      <button data-tab="monitoring" class="nav-btn">📈 Water Monitoring</button>
-      <p class="px-3 pt-4 pb-1 text-[10px] font-bold tracking-[0.15em] text-slate-500 uppercase">Manage</p>
-      <button data-tab="customers" class="nav-btn">👥 Customers</button>
-      <button data-tab="meters" class="nav-btn">🎛️ Meters</button>
-      <button data-tab="billing" class="nav-btn">🧾 Billing & Invoices</button>
-      <button data-tab="reconcile" class="nav-btn">📸 Meter Reconciliation</button>
-      <p class="px-3 pt-4 pb-1 text-[10px] font-bold tracking-[0.15em] text-slate-500 uppercase">Finance</p>
-      <button data-tab="finance" class="nav-btn">💰 Finance</button>
-      <button data-tab="import" class="nav-btn">📥 Excel Import</button>
-    </nav>
-    <div class="p-4 border-t border-white/10">
-      <div class="flex items-center gap-3 px-2">
-        <div id="avatar" class="w-9 h-9 rounded-full bg-sky-500 text-white flex items-center justify-center text-sm font-bold">K</div>
-        <div class="flex-1 min-w-0"><p id="user-badge" class="text-sm font-semibold text-white truncate">—</p><p class="text-[11px] text-slate-400">Staff session</p></div>
-        <button id="logout-btn" title="Log out" class="text-slate-400 hover:text-white transition text-lg">↪</button>
-      </div>
-      <p class="mt-3 text-[10px] text-slate-500 px-2">MySQL • Aiven &nbsp;|&nbsp; Redis &nbsp;|&nbsp; Render</p>
-    </div>
-  </aside>
-  <div id="sidebar-overlay" class="fixed inset-0 bg-black/50 z-30 hidden lg:hidden"></div>
-
-  <!-- Main -->
-  <div class="flex-1 min-w-0 flex flex-col">
-    <header class="sticky top-0 z-20 bg-white/80 backdrop-blur border-b border-slate-200 px-4 sm:px-6 py-4 flex items-center gap-4">
-      <button id="menu-btn" class="lg:hidden w-10 h-10 rounded-xl border flex items-center justify-center">☰</button>
-      <div class="flex-1 min-w-0">
-        <h1 id="page-title" class="font-display font-extrabold text-slate-900 text-lg sm:text-xl truncate">Dashboard</h1>
-        <p id="page-sub" class="text-xs text-slate-500 truncate">Live water & finance overview</p>
-      </div>
-      <div class="hidden sm:flex items-center gap-2">
-        <span class="flex items-center gap-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-100 px-3 py-1.5 rounded-full"><span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span> Live</span>
-        <button id="refresh-btn" class="px-4 py-2 rounded-xl bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800 transition">↻ Refresh</button>
-      </div>
-    </header>
-
-    <main class="flex-1 p-4 sm:p-6 space-y-6 max-w-[1400px] w-full mx-auto">
-
-      <!-- DASHBOARD -->
-      <section id="tab-dashboard" class="tab-panel space-y-6">
-        <div id="kpi-grid" class="grid grid-cols-2 xl:grid-cols-4 gap-4"></div>
-        <div class="grid lg:grid-cols-3 gap-4">
-          <div class="lg:col-span-2 card"><div class="card-head"><h3>Water usage — last 30 days</h3><span class="badge">units (m³)</span></div><div class="h-64"><canvas id="chart-usage"></canvas></div></div>
-          <div class="card"><div class="card-head"><h3>Collection status</h3></div><div class="h-64 flex items-center justify-center"><canvas id="chart-status"></canvas></div></div>
-        </div>
-        <div class="grid lg:grid-cols-2 gap-4">
-          <div class="card"><div class="card-head"><h3>Top consumers</h3><button class="link" data-goto="monitoring">View all →</button></div><div id="top-consumers" class="space-y-3"></div></div>
-          <div class="card"><div class="card-head"><h3>⚠️ Leak alerts</h3><span id="leak-count" class="badge badge-red">0</span></div><div id="leak-list" class="space-y-3"></div></div>
-        </div>
-      </section>
-
-      <!-- MONITORING -->
-      <section id="tab-monitoring" class="tab-panel hidden space-y-6">
-        <div class="grid lg:grid-cols-2 gap-4">
-          <div class="card"><div class="card-head"><h3>Monthly consumption (12 mo)</h3></div><div class="h-72"><canvas id="chart-monthly"></canvas></div></div>
-          <div class="card"><div class="card-head"><h3>Revenue trend (30 d)</h3></div><div class="h-72"><canvas id="chart-revenue"></canvas></div></div>
-        </div>
-        <div class="card">
-          <div class="card-head"><h3>Meter telemetry desk</h3><span class="text-xs text-slate-400">Log a reading → auto-bill + leak radar</span></div>
-          <form id="reading-form" class="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            <div><label class="lbl">Customer ID</label><input id="read-cust-id" type="number" required class="inp" placeholder="1"></div>
-            <div><label class="lbl">Meter ID</label><input id="read-meter-id" type="number" required class="inp" placeholder="1"></div>
-            <div><label class="lbl">Current reading</label><input id="read-current" type="number" step="0.01" required class="inp" placeholder="175.50"></div>
-            <div class="flex items-end"><button class="btn-primary w-full">Log & bill</button></div>
-          </form>
-          <div id="radar-output" class="hidden mt-4 rounded-xl px-4 py-3 text-sm font-medium"></div>
-        </div>
-        <div class="card"><div class="card-head"><h3>Top consumers (all)</h3></div><div class="overflow-x-auto"><table class="tbl"><thead><tr><th>Customer</th><th>Meter</th><th>Consumption</th><th>Billed</th><th>Invoices</th></tr></thead><tbody id="top-table"></tbody></table></div></div>
-      </section>
-
-      <!-- CUSTOMERS -->
-      <section id="tab-customers" class="tab-panel hidden space-y-4">
-        <div class="card">
-          <div class="card-head"><h3>Customer accounts</h3><div class="flex gap-2"><input id="cust-search" class="inp !w-56" placeholder="Search name / phone…"><button id="open-customer-modal" class="btn-primary">+ Add client</button></div></div>
-          <div class="overflow-x-auto"><table class="tbl"><thead><tr><th>ID</th><th>Name</th><th>Phone</th><th>Email</th><th>Account</th><th>Status</th><th class="text-right">Actions</th></tr></thead><tbody id="customers-table-body"></tbody></table></div>
-        </div>
-      </section>
-
-      <!-- METERS -->
-      <section id="tab-meters" class="tab-panel hidden space-y-4">
-        <div class="card">
-          <div class="card-head"><h3>Meter registry</h3><button id="open-meter-modal" class="btn-primary">+ Register meter</button></div>
-          <div class="overflow-x-auto"><table class="tbl"><thead><tr><th>ID</th><th>Meter №</th><th>Owner</th><th>Last reading</th><th>Status</th><th class="text-right">Actions</th></tr></thead><tbody id="meters-table-body"></tbody></table></div>
-        </div>
-      </section>
-
-      <!-- BILLING -->
-      <section id="tab-billing" class="tab-panel hidden space-y-4">
-        <div class="grid sm:grid-cols-2 gap-4">
-          <div class="card"><div class="card-head"><h3>🧾 New bill (meter reading)</h3></div>
-            <form id="reading-form-2" class="space-y-3">
-              <div><label class="lbl">Customer ID</label><input id="r2-cust" type="number" required class="inp" placeholder="1"></div>
-              <div><label class="lbl">Meter ID</label><input id="r2-meter" type="number" required class="inp" placeholder="1"></div>
-              <div><label class="lbl">Current reading</label><input id="r2-current" type="number" step="0.01" required class="inp" placeholder="175.50"></div>
-              <button class="btn-primary w-full">Create invoice</button>
-            </form><div id="radar-output-2" class="hidden mt-3 rounded-xl px-4 py-3 text-sm font-medium"></div>
-          </div>
-          <div class="card"><div class="card-head"><h3>💵 Record payment</h3></div>
-            <form id="pay-form" class="space-y-3">
-              <div><label class="lbl">Invoice ID</label><input id="pay-invoice-id" type="number" required class="inp" placeholder="101"></div>
-              <div><label class="lbl">Transaction ref (M-Pesa / bank)</label><input id="pay-ref" type="text" required class="inp" placeholder="RE567XY89Z"></div>
-              <div><label class="lbl">Amount (KES)</label><input id="pay-amount" type="number" step="0.01" required class="inp" placeholder="650"></div>
-              <button class="btn-dark w-full">Post payment</button>
-            </form><div id="pay-output" class="hidden mt-3 rounded-xl px-4 py-3 text-sm font-medium"></div>
-          </div>
-        </div>
-        <div class="card">
-          <div class="card-head"><h3>Invoice ledger</h3>
-            <select id="invoice-filter" class="inp !w-44"><option value="">All statuses</option><option>Paid</option><option>Unpaid</option><option>Partial</option><option>Overdue</option></select></div>
-          <div id="invoice-summary" class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4"></div>
-          <div class="overflow-x-auto"><table class="tbl"><thead><tr><th>ID</th><th>Customer</th><th>Meter</th><th>Consumption</th><th>Amount</th><th>Status</th><th>Date</th><th class="text-right">Actions</th></tr></thead><tbody id="invoices-table-body"></tbody></table></div>
-        </div>
-      </section>
-
-      <!-- FINANCE -->
-      <section id="tab-finance" class="tab-panel hidden space-y-6">
-        <div id="finance-kpis" class="grid grid-cols-2 xl:grid-cols-5 gap-4"></div>
-
-        <div class="card">
-          <div class="card-head">
-            <div><h3>🚩 Meter-payment collection monitor</h3><p class="text-xs text-slate-500 mt-1">Flags any month below the threshold × average monthly meter payment, and any completed quarter below its average quota.</p></div>
-            <div class="flex items-end gap-2">
-              <div><label class="lbl">Threshold %</label><input id="monitor-threshold" type="number" min="50" max="150" step="5" value="90" class="inp !w-28"></div>
-              <button id="monitor-apply" class="btn-dark">Apply</button>
+    <!-- ===================================================================== -->
+    <!-- AUTHENTICATION GATE (Unified across mobile & desktop)                 -->
+    <!-- ===================================================================== -->
+    <div id="auth-gate" class="min-h-screen flex flex-col lg:flex-row bg-slate-950">
+        <!-- Brand Showcase Header (Compact on phone, Split Hero on desktop) -->
+        <div class="lg:w-1/2 relative overflow-hidden bg-gradient-to-br from-slate-900 via-sky-950 to-cyan-900 px-6 py-8 sm:p-10 lg:p-12 flex flex-col justify-between text-white">
+            <div class="absolute inset-0 opacity-20" style="background-image: radial-gradient(circle at 20% 20%, #38bdf8 0%, transparent 45%), radial-gradient(circle at 80% 75%, #14b8a6 0%, transparent 45%);"></div>
+            <div class="relative z-10 flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-sky-500/20 border border-sky-400/30 flex items-center justify-center">
+                        <svg class="w-5 h-5 sm:w-6 sm:h-6 text-sky-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 2.25c-4.97 6.13-7.5 10.17-7.5 13.5a7.5 7.5 0 0 0 15 0c0-3.33-2.53-7.37-7.5-13.5Z"/>
+                        </svg>
+                    </div>
+                    <div>
+                        <span class="text-lg sm:text-xl font-bold tracking-tight">Kahungu Waters</span>
+                        <p class="text-[10px] sm:text-xs text-sky-300/80 uppercase tracking-widest font-semibold">Utility &amp; Financial Suite</p>
+                    </div>
+                </div>
+                <span class="lg:hidden text-[10px] font-semibold uppercase tracking-wider px-2.5 py-1 rounded-full bg-white/10 border border-white/15 text-sky-200">2023&ndash;2026</span>
             </div>
-          </div>
-          <div id="monitor-kpis" class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5"></div>
-          <div class="h-72"><canvas id="chart-monitor"></canvas></div>
-          <div class="grid lg:grid-cols-2 gap-4 mt-6">
-            <div class="overflow-x-auto"><table class="tbl"><thead><tr><th>Month</th><th>Meter payment</th><th>vs average</th><th>Status</th></tr></thead><tbody id="monitor-months"></tbody></table></div>
-            <div class="overflow-x-auto"><table class="tbl"><thead><tr><th>Quarter</th><th>Total</th><th>Avg quota</th><th>Status</th></tr></thead><tbody id="monitor-quarters"></tbody></table></div>
-          </div>
-        </div>
-        <div class="grid lg:grid-cols-2 gap-4">
-          <div class="card"><div class="card-head"><h3>Billed vs expenses (6 mo)</h3></div><div class="h-64"><canvas id="chart-finance"></canvas></div></div>
-          <div class="card"><div class="card-head"><h3>Payments by method</h3></div><div class="h-64 flex items-center justify-center"><canvas id="chart-methods"></canvas></div></div>
-        </div>
-        <div class="grid lg:grid-cols-2 gap-4">
-          <div class="card"><div class="card-head"><h3>Recent payments</h3></div><div class="overflow-x-auto max-h-80 overflow-y-auto"><table class="tbl"><thead><tr><th>Ref</th><th>Customer</th><th>Amount</th><th>Method</th></tr></thead><tbody id="payments-table"></tbody></table></div></div>
-          <div class="card">
-            <div class="card-head"><h3>Expenses</h3><button id="open-expense-modal" class="btn-primary">+ Add expense</button></div>
-            <div class="overflow-x-auto max-h-64 overflow-y-auto"><table class="tbl"><thead><tr><th>Date</th><th>Category</th><th>Description</th><th>Amount</th><th></th></tr></thead><tbody id="expenses-table"></tbody></table></div>
-          </div>
-        </div>
-      </section>
 
-      <!-- RECONCILIATION -->
-      <section id="tab-reconcile" class="tab-panel hidden space-y-4">
-        <div id="recon-kpis" class="grid grid-cols-2 xl:grid-cols-5 gap-4"></div>
-        <div class="card">
-          <div class="card-head">
-            <div><h3>Meter gauge reconciliation</h3><p class="text-xs text-slate-500 mt-1">Photograph each client's gauge to confirm the meter is allocated correctly and the recorded reading matches what is on the dial.</p></div>
-            <div class="flex gap-2 flex-wrap">
-              <select id="recon-filter" class="inp !w-44"><option value="">All meters</option><option>Confirmed</option><option>Mismatch</option><option>Stale photo</option><option>Missing photo</option></select>
-              <input id="recon-search" class="inp !w-52" placeholder="Search meter / client…">
+            <div class="relative z-10 space-y-4 lg:space-y-6 max-w-lg mt-6 lg:mt-0">
+                <h1 class="text-2xl sm:text-3xl lg:text-4xl font-extrabold leading-tight tracking-tight">
+                    Unified Water Telemetry &amp; Financial Control.
+                </h1>
+                <p class="text-slate-300 text-xs sm:text-sm lg:text-base leading-relaxed">
+                    Track recurring Meter Payments, New Connections &amp; Direct Sales, monitor water leakage anomalies in real time, import Excel spreadsheets, and enforce strict RBAC governance.
+                </p>
+
+                <div class="grid grid-cols-3 gap-2 sm:gap-4 pt-1">
+                    <div class="bg-white/5 border border-white/10 rounded-xl p-2.5 sm:p-4 backdrop-blur-sm">
+                        <div class="text-sky-300 text-[10px] sm:text-xs font-semibold uppercase tracking-wider">Super Admin</div>
+                        <div class="text-[11px] sm:text-sm text-slate-200 mt-1">Manipulate data, RBAC &amp; system logs.</div>
+                    </div>
+                    <div class="bg-white/5 border border-white/10 rounded-xl p-2.5 sm:p-4 backdrop-blur-sm">
+                        <div class="text-teal-300 text-[10px] sm:text-xs font-semibold uppercase tracking-wider">Admin</div>
+                        <div class="text-[11px] sm:text-sm text-slate-200 mt-1">Add &amp; edit data, readings &amp; imports.</div>
+                    </div>
+                    <div class="bg-white/5 border border-white/10 rounded-xl p-2.5 sm:p-4 backdrop-blur-sm">
+                        <div class="text-slate-300 text-[10px] sm:text-xs font-semibold uppercase tracking-wider">User</div>
+                        <div class="text-[11px] sm:text-sm text-slate-200 mt-1">View-only charts &amp; ledger access.</div>
+                    </div>
+                </div>
             </div>
-          </div>
-          <div class="overflow-x-auto"><table class="tbl"><thead><tr><th>Meter</th><th>Client</th><th>Recorded</th><th>Latest gauge</th><th>Status</th><th>Last photo</th><th class="text-right">Actions</th></tr></thead><tbody id="recon-body"></tbody></table></div>
+
+            <div class="relative z-10 text-xs text-slate-400 hidden lg:block">
+                Kahungu Water Supplies &bull; Production Ready &bull; PostgreSQL + RBAC Audit Engine
+            </div>
         </div>
-      </section>
 
-      <!-- IMPORT -->
-      <section id="tab-import" class="tab-panel hidden space-y-6">
-        <div class="grid lg:grid-cols-5 gap-4">
-          <div class="lg:col-span-3 card">
-            <div class="card-head"><h3>📥 Import data</h3><span class="badge">.xlsx · .xls · .csv · .pdf</span></div>
-            <div class="flex flex-wrap gap-2 mb-4" id="import-type-btns">
-              <button data-type="analysis" class="chip active">✨ Sales Analysis (auto-detect)</button>
-              <button data-type="invoices" class="chip">Invoices / Readings</button>
-              <button data-type="customers" class="chip">Customers</button>
-              <button data-type="payments" class="chip">Payments</button>
-              <button data-type="expenses" class="chip">Expenses</button>
+        <!-- Login / Register Card -->
+        <div class="flex-1 flex items-center justify-center p-5 sm:p-10 bg-slate-50">
+            <div class="w-full max-w-md space-y-6">
+                <div class="bg-white rounded-2xl shadow-xl shadow-slate-200/70 border border-slate-200 p-6 sm:p-8">
+                    <div class="flex border-b border-slate-200 mb-6">
+                        <button id="tab-signin" type="button" class="flex-1 pb-3 text-sm font-semibold border-b-2 border-sky-600 text-sky-600 transition">Sign In</button>
+                        <button id="tab-signup" type="button" class="flex-1 pb-3 text-sm font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-800 transition">Viewer Sign Up</button>
+                    </div>
+
+                    <form id="login-form" class="space-y-4">
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1.5">Username</label>
+                            <input type="text" id="login-username" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:ring-2 focus:ring-sky-500 focus:border-sky-500 outline-none transition" required placeholder="Enter your username">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1.5">Password</label>
+                            <input type="password" id="login-password" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:ring-2 focus:ring-sky-500 focus:border-sky-500 outline-none transition" required placeholder="••••••••">
+                        </div>
+                        <button type="submit" id="login-submit-btn" class="w-full bg-sky-600 hover:bg-sky-700 text-white font-semibold py-2.5 rounded-xl text-sm shadow-sm shadow-sky-600/20 transition flex items-center justify-center gap-2">
+                            <span>Sign In to Console</span>
+                        </button>
+                    </form>
+
+                    <form id="register-form" class="space-y-4 hidden">
+                        <div class="p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-600">
+                            Self-registration provisions a <strong>View-Only User</strong> account. Contact a Super Admin to request elevated permissions.
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1.5">Full Name</label>
+                            <input type="text" id="reg-fullname" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:ring-2 focus:ring-sky-500 outline-none" required placeholder="Jane Wanjiku">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1.5">Username</label>
+                            <input type="text" id="reg-username" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:ring-2 focus:ring-sky-500 outline-none" required placeholder="jane_viewer">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1.5">Password (min 6 chars)</label>
+                            <input type="password" id="reg-password" minlength="6" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:ring-2 focus:ring-sky-500 outline-none" required placeholder="••••••••">
+                        </div>
+                        <button type="submit" class="w-full bg-slate-900 hover:bg-slate-800 text-white font-semibold py-2.5 rounded-xl text-sm transition">
+                            Create View-Only Account
+                        </button>
+                    </form>
+
+                    <p id="auth-error" class="mt-4 text-xs font-medium text-rose-600 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2 hidden"></p>
+                    <p id="auth-success" class="mt-4 text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 hidden"></p>
+
+                    <div id="demo-quickfill" class="mt-6 pt-5 border-t border-slate-100 hidden">
+                        <p class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-2.5 text-center">Demo Environment Quick Sign-In</p>
+                        <div class="grid grid-cols-3 gap-2">
+                            <button type="button" onclick="quickFillDemo('superadmin', 'SuperAdmin@2026!')" class="px-2 py-2 rounded-lg border border-purple-200 bg-purple-50 hover:bg-purple-100 text-purple-800 text-xs font-semibold transition">Super Admin</button>
+                            <button type="button" onclick="quickFillDemo('admin', 'Admin@2026!')" class="px-2 py-2 rounded-lg border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-800 text-xs font-semibold transition">Admin</button>
+                            <button type="button" onclick="quickFillDemo('viewer', 'Viewer@2026!')" class="px-2 py-2 rounded-lg border border-slate-200 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition">User (View)</button>
+                        </div>
+                    </div>
+                </div>
             </div>
-            <div id="start-year-wrap" class="flex items-end gap-3 mb-4">
-              <div><label class="lbl">Start year for undated months</label><input id="start-year" type="number" min="2000" max="2100" placeholder="auto" class="inp !w-40"></div>
-              <p class="text-xs text-slate-500 pb-3">Leave blank to detect from the "Q1 2024"-style headers.</p>
-            </div>
-            <div id="drop-zone" class="border-2 border-dashed border-slate-300 rounded-2xl p-10 text-center hover:border-sky-400 hover:bg-sky-50/50 transition cursor-pointer">
-              <p class="text-4xl">📊</p><p class="font-bold text-slate-700 mt-2">Drop your Analysis workbook or Sales PDF here</p><p class="text-sm text-slate-400 mt-1">or click to browse — the system finds the Month tables and quarter blocks automatically</p>
-              <input id="file-input" type="file" accept=".xlsx,.xls,.csv,.pdf" class="hidden">
-            </div>
-            <div id="import-result" class="hidden mt-4 rounded-xl px-4 py-3 text-sm"></div>
-          </div>
-          <div class="lg:col-span-2 card">
-            <div class="card-head"><h3>Format & columns</h3><button id="download-template" class="btn-dark hidden">⬇ Download template</button></div>
-            <div id="template-help" class="text-sm text-slate-600 space-y-2"></div>
-            <div class="mt-5 pt-4 border-t"><h4 class="font-bold text-sm mb-2">Recent imports</h4><div id="imports-list" class="space-y-2 text-sm"></div></div>
-          </div>
         </div>
-      </section>
-
-    </main>
-  </div>
-</div>
-
-<!-- Modal -->
-<div id="data-modal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[100] hidden items-center justify-center p-4">
-  <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md p-6">
-    <h3 id="modal-title" class="font-display font-bold text-lg text-slate-900">Record</h3>
-    <form id="modal-form" class="mt-4 space-y-4"><div id="modal-fields-container" class="space-y-4"></div>
-      <div class="flex justify-end gap-2 pt-2"><button type="button" id="close-modal-btn" class="px-4 py-2.5 rounded-xl bg-slate-100 font-semibold text-sm">Cancel</button><button class="btn-primary">Save</button></div>
-    </form>
-  </div>
-</div>
-
-<!-- Gauge capture modal -->
-<div id="capture-modal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[100] hidden items-center justify-center p-4">
-  <div class="bg-white rounded-2xl shadow-2xl w-full max-w-lg p-6 max-h-[92vh] overflow-y-auto">
-    <div class="flex items-start justify-between gap-3">
-      <div><h3 class="font-display font-bold text-lg text-slate-900">Capture meter gauge</h3><p id="cap-sub" class="text-xs text-slate-500 mt-1">—</p></div>
-      <button type="button" id="cap-close" class="text-slate-400 hover:text-slate-700 text-xl leading-none">✕</button>
     </div>
-    <div class="mt-4 rounded-2xl bg-slate-900 aspect-[4/3] overflow-hidden relative flex items-center justify-center">
-      <video id="cap-video" autoplay playsinline muted class="hidden w-full h-full object-cover"></video>
-      <img id="cap-preview" class="hidden w-full h-full object-contain" alt="Captured gauge preview">
-      <p id="cap-placeholder" class="text-slate-400 text-sm px-6 text-center">Open the camera or choose a photo of the gauge dial.</p>
-    </div>
-    <div class="grid grid-cols-2 gap-2 mt-3">
-      <button type="button" id="cap-open-cam" class="btn-dark">📷 Open camera</button>
-      <button type="button" id="cap-snap" class="btn-primary hidden">◉ Take photo</button>
-      <label class="btn-dark text-center cursor-pointer col-span-1">🖼 Choose / take photo
-        <input id="cap-file" type="file" accept="image/*" capture="environment" class="hidden"></label>
-      <button type="button" id="cap-retake" class="px-4 py-2.5 rounded-xl bg-slate-100 font-semibold text-sm hidden">↺ Retake</button>
-    </div>
-    <form id="cap-form" class="mt-5 space-y-4">
-      <div><label class="lbl">Gauge reading on the dial (optional)</label><input id="cap-gauge" type="number" step="0.01" class="inp" placeholder="e.g. 175.50"></div>
-      <div><label class="lbl">Note (optional)</label><input id="cap-note" maxlength="255" class="inp" placeholder="e.g. Gauge clear, seal intact"></div>
-      <p id="cap-error" class="hidden text-sm text-red-600"></p>
-      <div class="flex justify-end gap-2"><button type="button" id="cap-cancel" class="px-4 py-2.5 rounded-xl bg-slate-100 font-semibold text-sm">Cancel</button><button id="cap-save" class="btn-primary" disabled>Save photo</button></div>
-    </form>
-  </div>
-</div>
 
-<!-- Photo gallery modal -->
-<div id="gallery-modal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[100] hidden items-center justify-center p-4">
-  <div class="bg-white rounded-2xl shadow-2xl w-full max-w-2xl p-6 max-h-[92vh] overflow-y-auto">
-    <div class="flex items-start justify-between gap-3">
-      <div><h3 id="gal-title" class="font-display font-bold text-lg text-slate-900">Gauge photos</h3><p id="gal-sub" class="text-xs text-slate-500 mt-1"></p></div>
-      <button type="button" id="gal-close" class="text-slate-400 hover:text-slate-700 text-xl leading-none">✕</button>
-    </div>
-    <div id="gal-grid" class="grid grid-cols-2 sm:grid-cols-3 gap-3 mt-5"></div>
-  </div>
-</div>
+    <!-- ===================================================================== -->
+    <!-- MAIN APPLICATION SHELL                                                -->
+    <!-- ===================================================================== -->
+    <div id="app-shell" class="hidden min-h-screen flex flex-col lg:flex-row">
+        <!-- Mobile Sidebar Backdrop -->
+        <div id="sidebar-backdrop" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-40 lg:hidden hidden" onclick="toggleMobileSidebar(false)"></div>
 
-<div id="toast" class="fixed bottom-5 right-5 z-[110] hidden max-w-sm w-[calc(100%-2.5rem)]"></div>
-<script src="app.js"></script>
+        <!-- Unified Dark-Slate Sidebar (Permanent on desktop, Drawer on phone/tablet) -->
+        <aside id="sidebar" class="fixed lg:sticky top-0 left-0 z-50 h-screen w-64 bg-slate-900 text-slate-300 flex flex-col shrink-0 transform -translate-x-full lg:translate-x-0 transition-transform duration-200">
+            <div class="h-16 px-5 flex items-center justify-between border-b border-slate-800">
+                <div class="flex items-center gap-3">
+                    <div class="w-9 h-9 rounded-lg bg-gradient-to-br from-sky-400 to-cyan-600 flex items-center justify-center text-white shadow">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 2.25c-4.97 6.13-7.5 10.17-7.5 13.5a7.5 7.5 0 0 0 15 0c0-3.33-2.53-7.37-7.5-13.5Z"/>
+                        </svg>
+                    </div>
+                    <div>
+                        <div class="text-sm font-bold text-white leading-none">Kahungu Waters</div>
+                        <div class="text-[11px] text-slate-400 mt-1">Operations Console</div>
+                    </div>
+                </div>
+                <button class="lg:hidden text-slate-400 hover:text-white p-1" onclick="toggleMobileSidebar(false)">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12"/></svg>
+                </button>
+            </div>
+
+            <nav class="flex-1 p-3 space-y-1 overflow-y-auto">
+                <div class="px-3 pt-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">Analytics &amp; Finance</div>
+                <button data-nav="overview" onclick="switchView('overview')" class="nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition">
+                    <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 0 1 3 19.875v-6.75ZM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 0 1-1.125-1.125V8.625ZM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 0 1-1.125-1.125V4.125Z"/></svg>
+                    <span>Overview &amp; Graphs</span>
+                </button>
+                <button data-nav="finance" onclick="switchView('finance')" class="nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition">
+                    <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M2.25 18.75a60.07 60.07 0 0 1 15.797 2.101c.727.198 1.453-.342 1.453-1.096V18.75M3.75 4.5v.75A.75.75 0 0 1 3 6h-.75m0 0v-.375c0-.621.504-1.125 1.125-1.125H20.25M2.25 6v9m18-10.5v.75c0 .414.336.75.75.75h.75m-1.5-1.5h.375c.621 0 1.125.504 1.125 1.125v9.75c0 .621-.504 1.125-1.125 1.125h-.375m1.5-1.5H21a.75.75 0 0 0-.75.75v.75m0 0H3.75m0 0h-.375a1.125 1.125 0 0 1-1.125-1.125V15m1.5 1.5v-.75A.75.75 0 0 0 3 15h-.75M15 10.5a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm3 0h.008v.008H18V10.5Zm-12 0h.008v.008H6V10.5Z"/></svg>
+                    <span>Financial Ledger</span>
+                </button>
+
+                <div class="px-3 pt-4 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">Water Utility &amp; Leaks</div>
+                <button data-nav="operations" onclick="switchView('operations')" class="nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition">
+                    <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19.128a9.38 9.38 0 0 0 2.625.372 9.337 9.337 0 0 0 4.121-.952 4.125 4.125 0 0 0-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 0 1 8.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0 1 11.964-3.07M12 6.375a3.375 3.375 0 1 1-6.75 0 3.375 3.375 0 0 1 6.75 0Zm8.25 2.25a2.625 2.625 0 1 1-5.25 0 2.625 2.625 0 0 1 5.25 0Z"/></svg>
+                    <span>Customers &amp; Meters</span>
+                </button>
+                <button data-nav="invoices" onclick="switchView('invoices')" class="nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition">
+                    <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h3.75M9 15h3.75M9 18h3.75m3 .75H18a2.25 2.25 0 0 0 2.25-2.25V6.108c0-1.135-.845-2.098-1.976-2.192a48.424 48.424 0 0 0-1.123-.08m-5.801 0c-.065.21-.1.433-.1.664 0 .414.336.75.75.75h4.5a.75.75 0 0 0 .75-.75 2.25 2.25 0 0 0-.1-.664m-5.8 0A2.251 2.251 0 0 1 13.5 2.25H15c1.012 0 1.867.668 2.15 1.586m-5.8 0c-.376.023-.75.05-1.124.08C9.095 4.01 8.25 4.973 8.25 6.108V8.25m0 0H4.875c-.621 0-1.125.504-1.125 1.125v11.25c0 .621.504 1.125 1.125 1.125h9.75c.621 0 1.125-.504 1.125-1.125V9.375c0-.621-.504-1.125-1.125-1.125H8.25Z"/></svg>
+                    <span>Invoices &amp; Billing</span>
+                </button>
+                <button data-nav="reconcile" onclick="switchView('reconcile')" class="nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition">
+                    <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6.827 6.175A2.31 2.31 0 0 1 5.186 7.23c-.38.054-.757.112-1.134.175C2.999 7.58 2.25 8.507 2.25 9.574V18a2.25 2.25 0 0 0 2.25 2.25h15A2.25 2.25 0 0 0 21.75 18V9.574c0-1.067-.75-1.994-1.802-2.169a47.865 47.865 0 0 0-1.134-.175 2.31 2.31 0 0 1-1.64-1.055l-.822-1.316a2.192 2.192 0 0 0-1.736-1.039 48.774 48.774 0 0 0-5.232 0 2.192 2.192 0 0 0-1.736 1.039l-.821 1.316Z"/><path stroke-linecap="round" stroke-linejoin="round" d="M16.5 12.75a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0Z"/></svg>
+                    <span>Meter Reconciliation</span>
+                </button>
+
+                <!-- Super Admin Only Governance Section -->
+                <div id="superadmin-nav-section" class="hidden">
+                    <div class="px-3 pt-4 pb-1 text-[10px] font-bold uppercase tracking-wider text-purple-400">Super Admin Governance</div>
+                    <button data-nav="logs" onclick="switchView('logs')" class="nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition">
+                        <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75 11.25 15 15 9.75m-3-7.036A11.959 11.959 0 0 1 3.598 6 11.99 11.99 0 0 0 3 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285Z"/></svg>
+                        <span>System Logs</span>
+                    </button>
+                    <button data-nav="users" onclick="switchView('users')" class="nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition">
+                        <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.5 6h9.75M10.5 6a1.5 1.5 0 1 1-3 0m3 0a1.5 1.5 0 1 0-3 0M3.75 6H7.5m3 12h9.75m-9.75 0a1.5 1.5 0 0 1-3 0m3 0a1.5 1.5 0 0 0-3 0m-3.75 0H7.5m9-6h3.75m-3.75 0a1.5 1.5 0 0 1-3 0m3 0a1.5 1.5 0 0 0-3 0m-9.75 0h9.75"/></svg>
+                        <span>Users &amp; RBAC</span>
+                    </button>
+                </div>
+            </nav>
+
+            <!-- Active User Card -->
+            <div class="p-3 border-t border-slate-800">
+                <div class="bg-slate-800/70 rounded-xl p-3">
+                    <div class="flex items-center justify-between gap-2">
+                        <div class="min-w-0">
+                            <div id="sidebar-username" class="text-sm font-semibold text-white truncate">User</div>
+                            <div id="sidebar-role-pill" class="inline-block mt-1 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full">ROLE</div>
+                        </div>
+                        <button id="logout-btn" title="Sign Out" class="p-2 text-slate-400 hover:text-rose-400 hover:bg-slate-700/60 rounded-lg transition">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0 0 13.5 3h-6a2.25 2.25 0 0 0-2.25 2.25v13.5A2.25 2.25 0 0 0 7.5 21h6a2.25 2.25 0 0 0 2.25-2.25V15m3 0 3-3m0 0-3-3m3 3H9"/></svg>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Main Workspace Content -->
+        <div class="flex-1 flex flex-col min-w-0">
+            <!-- Unified Top Bar (Matches Slate-900 identity on phone, crisp header on desktop) -->
+            <header class="h-16 bg-slate-900 lg:bg-white text-white lg:text-slate-900 border-b border-slate-800 lg:border-slate-200 sticky top-0 z-30 px-4 sm:px-6 flex items-center justify-between gap-3">
+                <div class="flex items-center gap-3 min-w-0">
+                    <button class="lg:hidden p-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800" onclick="toggleMobileSidebar(true)" aria-label="Open menu">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5"/></svg>
+                    </button>
+                    <div class="min-w-0">
+                        <h2 id="page-title" class="text-sm sm:text-lg font-bold truncate">Overview &amp; Analytics</h2>
+                        <p id="page-subtitle" class="text-[11px] sm:text-xs text-slate-400 lg:text-slate-500 truncate hidden sm:block">Real-time financial insights and water supply telemetry</p>
+                    </div>
+                </div>
+
+                <div class="flex items-center gap-2 shrink-0">
+                    <span id="mobile-role-badge" class="lg:hidden text-[10px] font-bold uppercase tracking-wider px-2 py-1 rounded-full bg-sky-500/20 text-sky-300 border border-sky-400/30">ROLE</span>
+                    <div id="readonly-banner" class="hidden items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-slate-800 lg:bg-slate-100 border border-slate-700 lg:border-slate-200 text-slate-200 lg:text-slate-600 text-[11px] sm:text-xs font-semibold">
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M2.036 12.322a1.012 1.012 0 0 1 0-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178Z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"/></svg>
+                        <span class="hidden sm:inline">View-Only Mode</span>
+                    </div>
+                    <button onclick="refreshAllData(true)" class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg border border-slate-700 lg:border-slate-200 bg-slate-800 lg:bg-white hover:bg-slate-700 lg:hover:bg-slate-50 text-xs font-semibold text-slate-200 lg:text-slate-700 transition">
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0 3.181 3.183a8.25 8.25 0 0 0 13.803-3.7M4.031 9.865a8.25 8.25 0 0 1 13.803-3.7l3.181 3.182m0-4.991v4.99"/></svg>
+                        <span class="hidden sm:inline">Refresh</span>
+                    </button>
+                </div>
+            </header>
+
+            <!-- Workspace Views (Extra bottom padding on mobile for sticky bottom nav) -->
+            <main class="flex-1 p-4 sm:p-6 pb-24 lg:pb-6 max-w-[1440px] w-full mx-auto space-y-5 sm:space-y-6">
+
+                <!-- ========================================================= -->
+                <!-- VIEW 1: OVERVIEW & GRAPHS                                 -->
+                <!-- ========================================================= -->
+                <section id="view-overview" class="view-panel space-y-5 sm:space-y-6">
+                    <!-- Scope Toolbar + Live Leak Alert Strip -->
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+                        <div class="flex items-center gap-3">
+                            <span class="w-2.5 h-2.5 rounded-full bg-sky-500 shrink-0"></span>
+                            <div>
+                                <div class="text-xs sm:text-sm font-bold text-slate-900">Kahungu Water Project &bull; Financial &amp; Utility Overview</div>
+                                <div class="text-[11px] text-slate-500">Revenue Mix (Meter Payments, New Connections, Direct Sales), Expenses &amp; Leak Radar</div>
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-2 shrink-0">
+                            <label for="overview-year-filter" class="text-xs font-semibold text-slate-500">Period:</label>
+                            <select id="overview-year-filter" onchange="loadFinanceAnalytics()" class="text-xs font-semibold bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 outline-none">
+                                <option value="all" selected>All Time (2023&ndash;2026)</option>
+                                <option value="2026">2026 (YTD)</option>
+                                <option value="2025">2025 Full Year</option>
+                                <option value="2024">2024 Full Year</option>
+                                <option value="2023">2023 Full Year</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <!-- Active Leak Radar Alert Strip (shown dynamically when leaks > 0) -->
+                    <div id="overview-leak-banner" class="hidden bg-rose-50 border border-rose-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div class="flex items-start sm:items-center gap-3">
+                            <div class="w-9 h-9 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+                                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126ZM12 15.75h.007v.008H12v-.008Z"/></svg>
+                            </div>
+                            <div>
+                                <div class="text-xs sm:text-sm font-bold text-rose-900" id="overview-leak-title">Water Leakage Radar Alert</div>
+                                <div class="text-xs text-rose-700" id="overview-leak-desc">Anomalous consumption detected on one or more meters.</div>
+                            </div>
+                        </div>
+                        <button onclick="switchView('invoices')" class="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold shrink-0 transition">Inspect Leak Flags</button>
+                    </div>
+
+                    <!-- KPI Cards (2-col on mobile/tablet, 4-col on desktop) -->
+                    <div class="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
+                        <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm">
+                            <div class="flex items-center justify-between">
+                                <span class="text-[11px] sm:text-xs font-semibold text-slate-500 uppercase tracking-wider">Total Collections</span>
+                                <span class="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M2.25 18 9 11.25l4.306 4.306a11.95 11.95 0 0 1 5.814-5.518l2.74-1.22m0 0-5.94-2.281m5.94 2.28-2.28 5.941"/></svg>
+                                </span>
+                            </div>
+                            <div id="kpi-total-income" class="text-lg sm:text-2xl font-extrabold text-slate-900 mt-2 tabular-nums">KES 0</div>
+                            <div id="kpi-meter-share" class="text-[11px] sm:text-xs text-emerald-600 font-medium mt-1 truncate">Meter Payments: KES 0</div>
+                        </div>
+
+                        <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm">
+                            <div class="flex items-center justify-between">
+                                <span class="text-[11px] sm:text-xs font-semibold text-slate-500 uppercase tracking-wider">Total Expenses</span>
+                                <span class="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M2.25 6 9 12.75l4.286-4.286a11.948 11.948 0 0 1 4.306 6.43l.776 2.898m0 0 3.182-5.511m-3.182 5.51-5.511-3.181"/></svg>
+                                </span>
+                            </div>
+                            <div id="kpi-total-expense" class="text-lg sm:text-2xl font-extrabold text-slate-900 mt-2 tabular-nums">KES 0</div>
+                            <div id="kpi-tx-count" class="text-[11px] sm:text-xs text-slate-500 font-medium mt-1">0 ledger records</div>
+                        </div>
+
+                        <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm">
+                            <div class="flex items-center justify-between">
+                                <span class="text-[11px] sm:text-xs font-semibold text-slate-500 uppercase tracking-wider">Net Cash Balance</span>
+                                <span class="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-sky-50 text-sky-600 flex items-center justify-center shrink-0">
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6v12m-3-2.818.879.659c1.171.879 3.07.879 4.242 0 1.172-.879 1.172-2.303 0-3.182C13.536 12.219 12.768 12 12 12c-.725 0-1.45-.22-2.003-.659-1.106-.879-1.106-2.303 0-3.182s2.9-.879 4.006 0l.415.33M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg>
+                                </span>
+                            </div>
+                            <div id="kpi-net-balance" class="text-lg sm:text-2xl font-extrabold text-slate-900 mt-2 tabular-nums">KES 0</div>
+                            <div id="kpi-profit-margin" class="text-[11px] sm:text-xs text-sky-700 font-medium mt-1">Operating Margin: 0%</div>
+                        </div>
+
+                        <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm">
+                            <div class="flex items-center justify-between">
+                                <span class="text-[11px] sm:text-xs font-semibold text-slate-500 uppercase tracking-wider">Utility &amp; Leaks</span>
+                                <span class="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126ZM12 15.75h.007v.008H12v-.008Z"/></svg>
+                                </span>
+                            </div>
+                            <div id="kpi-unpaid" class="text-lg sm:text-2xl font-extrabold text-slate-900 mt-2 tabular-nums">KES 0</div>
+                            <div id="kpi-ops-summary" class="text-[11px] sm:text-xs text-slate-500 font-medium mt-1">0 Meters &bull; 0 Leak Alerts</div>
+                        </div>
+                    </div>
+
+                    <!-- Primary Charts Row: Stacked Revenue Streams + Revenue Mix Doughnut -->
+                    <div class="grid grid-cols-1 xl:grid-cols-3 gap-5 sm:gap-6">
+                        <div class="xl:col-span-2 bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm">
+                            <div class="mb-4">
+                                <h3 class="text-sm font-bold text-slate-900">Monthly Revenue Streams vs. Expenses</h3>
+                                <p class="text-xs text-slate-500">Meter Payments, New Connections, Direct Sales &amp; Net Cash Flow (KES)</p>
+                            </div>
+                            <div class="h-64 sm:h-72 relative">
+                                <canvas id="chart-cashflow"></canvas>
+                            </div>
+                        </div>
+
+                        <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm">
+                            <div class="mb-4">
+                                <h3 class="text-sm font-bold text-slate-900">Revenue Mix by Stream</h3>
+                                <p class="text-xs text-slate-500">Share of total project inflows</p>
+                            </div>
+                            <div class="h-64 sm:h-72 relative flex items-center justify-center">
+                                <canvas id="chart-revenue-mix"></canvas>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Secondary Charts Row: Quarterly Performance + Expense Breakdown -->
+                    <div class="grid grid-cols-1 lg:grid-cols-2 gap-5 sm:gap-6">
+                        <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm">
+                            <div class="mb-4">
+                                <h3 class="text-sm font-bold text-slate-900">Quarterly Revenue &amp; Seasonal Pattern</h3>
+                                <p class="text-xs text-slate-500">Q1&ndash;Q4 breakdown across Direct Sales, New Connections &amp; Meter Payments</p>
+                            </div>
+                            <div class="h-64 relative">
+                                <canvas id="chart-quarterly"></canvas>
+                            </div>
+                        </div>
+
+                        <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm">
+                            <div class="mb-4">
+                                <h3 class="text-sm font-bold text-slate-900">Operational Expense Breakdown</h3>
+                                <p class="text-xs text-slate-500">Pumping electricity, payroll, equipment, maintenance &amp; treatment</p>
+                            </div>
+                            <div class="h-64 relative flex items-center justify-center">
+                                <canvas id="chart-expenses-cat"></canvas>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Annual Summary Table + Water Consumption Trend -->
+                    <div class="grid grid-cols-1 xl:grid-cols-3 gap-5 sm:gap-6">
+                        <div class="xl:col-span-2 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                            <div class="px-5 py-4 border-b border-slate-100">
+                                <h3 class="text-sm font-bold text-slate-900">Annual Revenue &amp; Net Performance Summary (2023&ndash;2026)</h3>
+                                <p class="text-xs text-slate-500">Year-over-year stream transition toward recurring meter billing</p>
+                            </div>
+                            <div class="overflow-x-auto">
+                                <table class="w-full text-left text-xs">
+                                    <thead class="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
+                                        <tr>
+                                            <th class="px-4 py-3">Year</th>
+                                            <th class="px-4 py-3 text-right">Direct Sales</th>
+                                            <th class="px-4 py-3 text-right">New Connections</th>
+                                            <th class="px-4 py-3 text-right">Meter Payments</th>
+                                            <th class="px-4 py-3 text-right">Total Revenue</th>
+                                            <th class="px-4 py-3 text-right">Expenses</th>
+                                            <th class="px-4 py-3 text-right">YoY</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="annual-summary-tbody" class="divide-y divide-slate-100 tabular-nums"></tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm">
+                            <div class="mb-4">
+                                <h3 class="text-sm font-bold text-slate-900">Water Meter Billing &amp; Usage</h3>
+                                <p class="text-xs text-slate-500">Units consumed (m&sup3;) vs. KES billed</p>
+                            </div>
+                            <div class="h-60 relative">
+                                <canvas id="chart-water-trend"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- ========================================================= -->
+                <!-- VIEW 2: FINANCIAL MANAGEMENT & SPREADSHEET IMPORT         -->
+                <!-- ========================================================= -->
+                <section id="view-finance" class="view-panel hidden space-y-5 sm:space-y-6">
+                    <!-- Meter-payment collection monitor -->
+                    <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-4">
+                        <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+                            <div>
+                                <h3 class="text-sm font-bold text-slate-900">Meter-payment collection monitor</h3>
+                                <p class="text-xs text-slate-500 mt-0.5">Flags months where meter payments fall below the threshold × average. Completed quarters below their average quota are flagged too.</p>
+                            </div>
+                            <div class="flex flex-wrap items-end gap-2">
+                                <label class="text-[11px] font-semibold text-slate-500">Threshold %
+                                    <input type="number" id="monitor-threshold" min="50" max="150" step="5" value="90" class="mt-1 block w-24 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-none">
+                                </label>
+                                <label class="text-[11px] font-semibold text-slate-500">Average over
+                                    <select id="monitor-window" class="mt-1 block px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-none">
+                                        <option value="">All recorded months</option>
+                                        <option value="12" selected>Latest 12 months</option>
+                                        <option value="6">Latest 6 months</option>
+                                    </select>
+                                </label>
+                                <button type="button" onclick="loadCollectionMonitor()" class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition">Apply</button>
+                            </div>
+                        </div>
+                        <div id="monitor-kpis" class="grid grid-cols-2 lg:grid-cols-4 gap-3"></div>
+                        <div class="h-64"><canvas id="chart-monitor"></canvas></div>
+                        <div class="grid lg:grid-cols-2 gap-4">
+                            <div class="overflow-x-auto border border-slate-100 rounded-xl">
+                                <table class="w-full text-xs"><thead class="bg-slate-50 text-slate-500 uppercase text-[10px] tracking-wider"><tr><th class="text-left px-3 py-2">Month</th><th class="text-right px-3 py-2">Meter payment</th><th class="text-right px-3 py-2">vs average</th><th class="text-left px-3 py-2">Status</th></tr></thead><tbody id="monitor-months-body" class="divide-y divide-slate-100"></tbody></table>
+                            </div>
+                            <div class="overflow-x-auto border border-slate-100 rounded-xl">
+                                <table class="w-full text-xs"><thead class="bg-slate-50 text-slate-500 uppercase text-[10px] tracking-wider"><tr><th class="text-left px-3 py-2">Quarter</th><th class="text-right px-3 py-2">Total</th><th class="text-right px-3 py-2">Avg quota</th><th class="text-left px-3 py-2">Status</th></tr></thead><tbody id="monitor-quarters-body" class="divide-y divide-slate-100"></tbody></table>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Action Toolbar -->
+                    <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+                        <div class="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
+                            <input type="text" id="fin-search" oninput="loadFinanceTransactions()" placeholder="Search description, ref..." class="col-span-2 sm:w-48 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:bg-white focus:ring-2 focus:ring-sky-500 outline-none">
+                            <select id="fin-filter-type" onchange="loadFinanceTransactions()" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium outline-none">
+                                <option value="all">All Types</option>
+                                <option value="income">Income Only</option>
+                                <option value="expense">Expenses Only</option>
+                            </select>
+                            <select id="fin-filter-year" onchange="loadFinanceTransactions()" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium outline-none">
+                                <option value="all">All Years</option>
+                                <option value="2026">2026</option>
+                                <option value="2025">2025</option>
+                                <option value="2024">2024</option>
+                                <option value="2023">2023</option>
+                            </select>
+                            <select id="fin-filter-status" onchange="loadFinanceTransactions()" class="col-span-2 sm:col-span-1 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium outline-none">
+                                <option value="all">All Statuses</option>
+                                <option value="Completed">Completed</option>
+                                <option value="Pending">Pending</option>
+                                <option value="Reconciled">Reconciled</option>
+                            </select>
+                        </div>
+
+                        <div class="grid grid-cols-3 sm:flex sm:flex-wrap items-center gap-2">
+                            <button onclick="downloadFinanceExport('xlsx')" class="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 transition">
+                                <svg class="w-4 h-4 text-emerald-600 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5M16.5 12 12 16.5m0 0L7.5 12m4.5 4.5V3"/></svg>
+                                <span class="truncate">Export</span>
+                            </button>
+                            <button data-perm="add" onclick="openSpreadsheetImportModal()" class="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm transition">
+                                <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5m-13.5-9L12 3m0 0 4.5 4.5M12 3v13.5"/></svg>
+                                <span class="truncate">Import</span>
+                            </button>
+                            <button data-perm="add" onclick="openFinanceModal()" class="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold shadow-sm transition">
+                                <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15"/></svg>
+                                <span class="truncate">Add Entry</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Ledger Table (Mobile-adaptive columns) -->
+                    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                        <div class="px-4 sm:px-5 py-4 border-b border-slate-100">
+                            <h3 class="text-sm font-bold text-slate-900">Financial Transactions Ledger</h3>
+                            <p id="fin-summary-line" class="text-xs text-slate-500 mt-0.5 tabular-nums">Loading ledger...</p>
+                        </div>
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left text-xs sm:text-sm">
+                                <thead class="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
+                                    <tr>
+                                        <th class="px-3 sm:px-4 py-3">Date</th>
+                                        <th class="px-3 sm:px-4 py-3 hidden sm:table-cell">Type</th>
+                                        <th class="px-3 sm:px-4 py-3">Category &amp; Details</th>
+                                        <th class="px-3 sm:px-4 py-3 hidden md:table-cell">Method / Ref</th>
+                                        <th class="px-3 sm:px-4 py-3 hidden sm:table-cell">Status</th>
+                                        <th class="px-3 sm:px-4 py-3 text-right">Amount</th>
+                                        <th class="px-3 sm:px-4 py-3 text-right">Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="finance-table-body" class="divide-y divide-slate-100"></tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- Spreadsheet Import History -->
+                    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                        <div class="px-4 sm:px-5 py-4 border-b border-slate-100">
+                            <h3 class="text-sm font-bold text-slate-900">Spreadsheet Import History</h3>
+                            <p class="text-xs text-slate-500">Audit record of Excel / CSV bulk population batches</p>
+                        </div>
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left text-xs">
+                                <thead class="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
+                                    <tr>
+                                        <th class="px-3 sm:px-4 py-3">Batch</th>
+                                        <th class="px-3 sm:px-4 py-3">Filename</th>
+                                        <th class="px-3 sm:px-4 py-3">Rows</th>
+                                        <th class="px-3 sm:px-4 py-3 hidden sm:table-cell">Income</th>
+                                        <th class="px-3 sm:px-4 py-3 hidden sm:table-cell">Expenses</th>
+                                        <th class="px-3 sm:px-4 py-3 hidden md:table-cell">Imported By</th>
+                                        <th class="px-3 sm:px-4 py-3 text-right">Rollback</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="import-batches-body" class="divide-y divide-slate-100"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- ========================================================= -->
+                <!-- VIEW 3: WATER OPERATIONS (CUSTOMERS, METERS & LEAK RADAR) -->
+                <!-- ========================================================= -->
+                <section id="view-operations" class="view-panel hidden space-y-5 sm:space-y-6">
+                    <div class="grid grid-cols-1 xl:grid-cols-3 gap-5 sm:gap-6">
+                        <!-- Telemetry & Leak Radar Panel (Top on mobile for field access, right column on desktop) -->
+                        <div class="xl:order-2 space-y-5">
+                            <div id="telemetry-panel" data-perm="add" class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm">
+                                <div class="flex items-center gap-2.5 mb-3">
+                                    <div class="w-8 h-8 rounded-lg bg-sky-50 text-sky-600 flex items-center justify-center shrink-0">
+                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 13.5l10.5-11.25L12 10.5h8.25L9.75 21.75 12 13.5H3.75z"/></svg>
+                                    </div>
+                                    <div>
+                                        <h3 class="text-sm font-bold text-slate-900">Record Meter Reading</h3>
+                                        <p class="text-xs text-slate-500">Auto-computes KES tariff &amp; Water Leak Radar</p>
+                                    </div>
+                                </div>
+                                <form id="reading-form" class="space-y-3">
+                                    <div>
+                                        <label class="block text-xs font-semibold text-slate-600 mb-1">Select Meter &amp; Customer</label>
+                                        <select id="read-meter-select" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-none" required></select>
+                                    </div>
+                                    <div>
+                                        <label class="block text-xs font-semibold text-slate-600 mb-1">Current Reading (Units / m&sup3;)</label>
+                                        <input type="number" step="0.01" id="read-current" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-none" required placeholder="e.g., 265.00">
+                                    </div>
+                                    <button type="submit" class="w-full bg-sky-600 hover:bg-sky-700 text-white font-semibold py-2.5 rounded-xl text-xs transition shadow-sm">
+                                        Submit Reading &amp; Check Leakage
+                                    </button>
+                                </form>
+                                <div id="radar-output" class="mt-4 p-3 rounded-xl text-xs font-medium hidden"></div>
+                            </div>
+
+                            <!-- Tariff & Leak Radar Reference Card -->
+                            <div class="bg-slate-900 text-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm">
+                                <h4 class="text-xs font-bold uppercase tracking-wider text-sky-400 mb-3">Tariff &amp; Leak Detection Rules</h4>
+                                <div class="space-y-2 text-xs">
+                                    <div class="flex justify-between py-1 border-b border-slate-800"><span>Standing Fee</span><span class="font-mono-code font-semibold">KES 200</span></div>
+                                    <div class="flex justify-between py-1 border-b border-slate-800"><span>Tier 1 (0 &ndash; 10 units)</span><span class="font-mono-code font-semibold">KES 45 / unit</span></div>
+                                    <div class="flex justify-between py-1 border-b border-slate-800"><span>Tier 2 (11 &ndash; 30 units)</span><span class="font-mono-code font-semibold">KES 65 / unit</span></div>
+                                    <div class="flex justify-between py-1 border-b border-slate-800"><span>Tier 3 (31+ units)</span><span class="font-mono-code font-semibold">KES 85 / unit</span></div>
+                                    <div class="pt-1 text-[11px] text-amber-300">Leak Radar triggers automatically when usage &ge; 2&times; 3-cycle paid average.</div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="xl:col-span-2 xl:order-1 space-y-5 sm:space-y-6">
+                            <!-- Customers Card -->
+                            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                                <div class="px-4 sm:px-5 py-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                    <div>
+                                        <h3 class="text-sm font-bold text-slate-900">Customer Accounts Directory</h3>
+                                        <p class="text-xs text-slate-500">Subscriber accounts &amp; service zones</p>
+                                    </div>
+                                    <div class="flex items-center gap-2">
+                                        <input type="text" id="cust-search" oninput="loadCustomers()" placeholder="Search customers..." class="flex-1 sm:w-44 px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs outline-none">
+                                        <button data-perm="add" onclick="openCustomerModal()" class="px-3 py-1.5 bg-sky-600 hover:bg-sky-700 text-white rounded-lg text-xs font-semibold shrink-0 transition">+ Add</button>
+                                    </div>
+                                </div>
+                                <div class="overflow-x-auto">
+                                    <table class="w-full text-left text-xs sm:text-sm">
+                                        <thead class="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
+                                            <tr>
+                                                <th class="px-3 sm:px-4 py-3 hidden sm:table-cell">Account</th>
+                                                <th class="px-3 sm:px-4 py-3">Subscriber</th>
+                                                <th class="px-3 sm:px-4 py-3 hidden md:table-cell">Location</th>
+                                                <th class="px-3 sm:px-4 py-3">Status</th>
+                                                <th class="px-3 sm:px-4 py-3 text-right">Actions</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="customers-table-body" class="divide-y divide-slate-100"></tbody>
+                                    </table>
+                                </div>
+                            </div>
+
+                            <!-- Meters Card -->
+                            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                                <div class="px-4 sm:px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3">
+                                    <div>
+                                        <h3 class="text-sm font-bold text-slate-900">Water Hardware Meters Registry</h3>
+                                        <p class="text-xs text-slate-500">Installed smart &amp; mechanical meters</p>
+                                    </div>
+                                    <button data-perm="add" onclick="openMeterModal()" class="px-3 py-1.5 bg-sky-600 hover:bg-sky-700 text-white rounded-lg text-xs font-semibold shrink-0 transition">+ Register</button>
+                                </div>
+                                <div class="overflow-x-auto">
+                                    <table class="w-full text-left text-xs sm:text-sm">
+                                        <thead class="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
+                                            <tr>
+                                                <th class="px-3 sm:px-4 py-3">Meter</th>
+                                                <th class="px-3 sm:px-4 py-3 hidden sm:table-cell">Subscriber</th>
+                                                <th class="px-3 sm:px-4 py-3">Last Reading</th>
+                                                <th class="px-3 sm:px-4 py-3 hidden sm:table-cell">Status</th>
+                                                <th class="px-3 sm:px-4 py-3 text-right">Actions</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="meters-table-body" class="divide-y divide-slate-100"></tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- ========================================================= -->
+                <!-- VIEW 4: INVOICES & PAYMENT SETTLEMENT                     -->
+                <!-- ========================================================= -->
+                <section id="view-invoices" class="view-panel hidden space-y-5 sm:space-y-6">
+                    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+                        <div class="bg-white rounded-2xl border border-slate-200 p-4">
+                            <div class="text-xs font-semibold text-slate-500">Total Billed</div>
+                            <div id="inv-kpi-total" class="text-lg sm:text-xl font-extrabold text-slate-900 mt-1 tabular-nums">KES 0</div>
+                        </div>
+                        <div class="bg-white rounded-2xl border border-slate-200 p-4">
+                            <div class="text-xs font-semibold text-emerald-600">Settled (Paid)</div>
+                            <div id="inv-kpi-paid" class="text-lg sm:text-xl font-extrabold text-emerald-700 mt-1 tabular-nums">KES 0</div>
+                        </div>
+                        <div class="bg-white rounded-2xl border border-slate-200 p-4">
+                            <div class="text-xs font-semibold text-amber-600">Unpaid</div>
+                            <div id="inv-kpi-unpaid" class="text-lg sm:text-xl font-extrabold text-amber-700 mt-1 tabular-nums">KES 0</div>
+                        </div>
+                        <div class="bg-white rounded-2xl border border-slate-200 p-4">
+                            <div class="text-xs font-semibold text-rose-600">Leak Radar Flags</div>
+                            <div id="inv-kpi-leaks" class="text-lg sm:text-xl font-extrabold text-rose-700 mt-1 tabular-nums">0</div>
+                        </div>
+                    </div>
+
+                    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                        <div class="px-4 sm:px-5 py-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div>
+                                <h3 class="text-sm font-bold text-slate-900">Utility Billing Invoices</h3>
+                                <p class="text-xs text-slate-500">Paid settlements automatically post to Meter Payments in the Financial Ledger</p>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <input type="text" id="inv-search" oninput="loadInvoices()" placeholder="Search customer, meter..." class="flex-1 sm:w-44 px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs outline-none">
+                                <select id="inv-filter-status" onchange="loadInvoices()" class="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium outline-none">
+                                    <option value="All">All Statuses</option>
+                                    <option value="Unpaid">Unpaid</option>
+                                    <option value="Paid">Paid</option>
+                                    <option value="Voided">Voided</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left text-xs sm:text-sm">
+                                <thead class="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
+                                    <tr>
+                                        <th class="px-3 sm:px-4 py-3">Invoice</th>
+                                        <th class="px-3 sm:px-4 py-3">Customer</th>
+                                        <th class="px-3 sm:px-4 py-3 hidden md:table-cell">Readings</th>
+                                        <th class="px-3 sm:px-4 py-3">Usage</th>
+                                        <th class="px-3 sm:px-4 py-3 text-right">Due</th>
+                                        <th class="px-3 sm:px-4 py-3">Status</th>
+                                        <th class="px-3 sm:px-4 py-3 text-right">Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="invoices-table-body" class="divide-y divide-slate-100"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- ========================================================= -->
+                <!-- VIEW 5: SYSTEM LOGS (SUPER ADMIN ONLY)                    -->
+                <!-- ========================================================= -->
+                <section id="view-reconcile" class="view-panel hidden space-y-5 sm:space-y-6">
+                    <div id="recon-kpis" class="grid grid-cols-2 xl:grid-cols-5 gap-3"></div>
+                    <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-4">
+                        <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+                            <div>
+                                <h3 class="text-sm font-bold text-slate-900">Meter gauge reconciliation</h3>
+                                <p class="text-xs text-slate-500 mt-0.5">Photograph each client's gauge to confirm the meter is allocated to them and the recorded reading matches the dial.</p>
+                            </div>
+                            <div class="flex flex-wrap gap-2">
+                                <select id="recon-filter" onchange="renderReconciliation()" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium outline-none">
+                                    <option value="">All statuses</option>
+                                    <option>Confirmed</option>
+                                    <option>Mismatch</option>
+                                    <option>Stale photo</option>
+                                    <option>Missing photo</option>
+                                </select>
+                                <input type="text" id="recon-search" oninput="renderReconciliation()" placeholder="Search meter or client..." class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-none w-56">
+                            </div>
+                        </div>
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-xs"><thead class="bg-slate-50 text-slate-500 uppercase text-[10px] tracking-wider"><tr><th class="text-left px-3 py-2">Meter</th><th class="text-left px-3 py-2">Client</th><th class="text-right px-3 py-2">Recorded</th><th class="text-right px-3 py-2">Latest gauge</th><th class="text-left px-3 py-2">Status</th><th class="text-left px-3 py-2">Last photo</th><th class="text-right px-3 py-2">Actions</th></tr></thead>
+                            <tbody id="recon-body" class="divide-y divide-slate-100"></tbody></table>
+                        </div>
+                    </div>
+                </section>
+
+                <section id="view-logs" class="view-panel hidden space-y-5 sm:space-y-6">
+                    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+                        <div class="bg-white rounded-2xl border border-slate-200 p-4">
+                            <div class="text-xs font-semibold text-slate-500">Total Audit Events</div>
+                            <div id="log-kpi-total" class="text-lg sm:text-xl font-extrabold text-slate-900 mt-1 tabular-nums">0</div>
+                        </div>
+                        <div class="bg-white rounded-2xl border border-purple-200 p-4">
+                            <div class="text-xs font-semibold text-purple-600">Critical Manipulations</div>
+                            <div id="log-kpi-critical" class="text-lg sm:text-xl font-extrabold text-purple-700 mt-1 tabular-nums">0</div>
+                        </div>
+                        <div class="bg-white rounded-2xl border border-rose-200 p-4">
+                            <div class="text-xs font-semibold text-rose-600">Security / RBAC Alerts</div>
+                            <div id="log-kpi-security" class="text-lg sm:text-xl font-extrabold text-rose-700 mt-1 tabular-nums">0</div>
+                        </div>
+                        <div class="bg-white rounded-2xl border border-amber-200 p-4">
+                            <div class="text-xs font-semibold text-amber-600">Warnings</div>
+                            <div id="log-kpi-warn" class="text-lg sm:text-xl font-extrabold text-amber-700 mt-1 tabular-nums">0</div>
+                        </div>
+                    </div>
+
+                    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                        <div class="px-4 sm:px-5 py-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div>
+                                <h3 class="text-sm font-bold text-slate-900">Immutable System Audit Logs</h3>
+                                <p class="text-xs text-slate-500">Visible exclusively to Super Admin accounts</p>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <input type="text" id="log-search" oninput="loadSystemLogs()" placeholder="Filter actor, action..." class="flex-1 sm:w-44 px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs outline-none">
+                                <select id="log-severity" onchange="loadSystemLogs()" class="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium outline-none">
+                                    <option value="ALL">All Severities</option>
+                                    <option value="INFO">INFO</option>
+                                    <option value="WARN">WARN</option>
+                                    <option value="SECURITY">SECURITY</option>
+                                    <option value="CRITICAL">CRITICAL</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left text-xs">
+                                <thead class="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
+                                    <tr>
+                                        <th class="px-3 sm:px-4 py-3">Timestamp</th>
+                                        <th class="px-3 sm:px-4 py-3">Severity</th>
+                                        <th class="px-3 sm:px-4 py-3">Actor</th>
+                                        <th class="px-3 sm:px-4 py-3">Action</th>
+                                        <th class="px-3 sm:px-4 py-3 hidden md:table-cell">Entity</th>
+                                        <th class="px-3 sm:px-4 py-3 hidden lg:table-cell">Details</th>
+                                        <th class="px-3 sm:px-4 py-3 hidden lg:table-cell">IP</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="logs-table-body" class="divide-y divide-slate-100 font-mono-code"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- ========================================================= -->
+                <!-- VIEW 6: USERS & RBAC MANAGEMENT (SUPER ADMIN ONLY)        -->
+                <!-- ========================================================= -->
+                <section id="view-users" class="view-panel hidden space-y-5 sm:space-y-6">
+                    <div class="bg-gradient-to-r from-purple-900 to-slate-900 text-white rounded-2xl p-5 shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                        <div>
+                            <h3 class="text-base font-bold">Role-Based Access Control (RBAC) Governance</h3>
+                            <p class="text-xs text-slate-300 mt-1">
+                                <strong>Super Admin</strong>: Manipulate/Delete/Override data &amp; view System Logs &bull;
+                                <strong>Admin</strong>: Add &amp; Edit operational/financial data &bull;
+                                <strong>User</strong>: Read-only system visibility
+                            </p>
+                        </div>
+                        <button onclick="openUserModal()" class="px-4 py-2 bg-purple-500 hover:bg-purple-600 text-white rounded-xl text-xs font-semibold shadow shrink-0 transition">+ Provision User</button>
+                    </div>
+
+                    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left text-xs sm:text-sm">
+                                <thead class="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
+                                    <tr>
+                                        <th class="px-3 sm:px-4 py-3">User</th>
+                                        <th class="px-3 sm:px-4 py-3 hidden sm:table-cell">Full Name</th>
+                                        <th class="px-3 sm:px-4 py-3">Role</th>
+                                        <th class="px-3 sm:px-4 py-3">Status</th>
+                                        <th class="px-3 sm:px-4 py-3 hidden md:table-cell">Last Login</th>
+                                        <th class="px-3 sm:px-4 py-3 text-right">Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="users-table-body" class="divide-y divide-slate-100"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </section>
+
+            </main>
+        </div>
+
+        <!-- Sticky Mobile Bottom Navigation Bar (Consistent dark-slate navigation on phones & tablets) -->
+        <nav class="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-slate-900 border-t border-slate-800 safe-bottom-nav">
+            <div class="grid grid-cols-5 h-16">
+                <button data-nav="overview" onclick="switchView('overview')" class="mobile-nav-item flex flex-col items-center justify-center gap-1 text-[10px] font-medium text-slate-400">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 0 1 3 19.875v-6.75ZM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 0 1-1.125-1.125V8.625ZM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 0 1-1.125-1.125V4.125Z"/></svg>
+                    <span>Overview</span>
+                </button>
+                <button data-nav="finance" onclick="switchView('finance')" class="mobile-nav-item flex flex-col items-center justify-center gap-1 text-[10px] font-medium text-slate-400">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M2.25 18.75a60.07 60.07 0 0 1 15.797 2.101c.727.198 1.453-.342 1.453-1.096V18.75M3.75 4.5v.75A.75.75 0 0 1 3 6h-.75m0 0v-.375c0-.621.504-1.125 1.125-1.125H20.25M2.25 6v9m18-10.5v.75c0 .414.336.75.75.75h.75m-1.5-1.5h.375c.621 0 1.125.504 1.125 1.125v9.75c0 .621-.504 1.125-1.125 1.125h-.375m1.5-1.5H21a.75.75 0 0 0-.75.75v.75m0 0H3.75m0 0h-.375a1.125 1.125 0 0 1-1.125-1.125V15m1.5 1.5v-.75A.75.75 0 0 0 3 15h-.75"/></svg>
+                    <span>Finance</span>
+                </button>
+                <button data-nav="operations" onclick="switchView('operations')" class="mobile-nav-item flex flex-col items-center justify-center gap-1 text-[10px] font-medium text-slate-400">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 2.25c-4.97 6.13-7.5 10.17-7.5 13.5a7.5 7.5 0 0 0 15 0c0-3.33-2.53-7.37-7.5-13.5Z"/></svg>
+                    <span>Water</span>
+                </button>
+                <button data-nav="invoices" onclick="switchView('invoices')" class="mobile-nav-item flex flex-col items-center justify-center gap-1 text-[10px] font-medium text-slate-400">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h3.75M9 15h3.75M9 18h3.75m3 .75H18a2.25 2.25 0 0 0 2.25-2.25V6.108c0-1.135-.845-2.098-1.976-2.192a48.424 48.424 0 0 0-1.123-.08"/></svg>
+                    <span>Invoices</span>
+                </button>
+                <button onclick="toggleMobileSidebar(true)" class="flex flex-col items-center justify-center gap-1 text-[10px] font-medium text-slate-400 hover:text-white">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5"/></svg>
+                    <span>More</span>
+                </button>
+            </div>
+        </nav>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- GENERIC CRUD / CONFIRMATION MODAL                                     -->
+    <!-- ===================================================================== -->
+    <div id="generic-modal" class="fixed inset-0 bg-slate-950/60 backdrop-blur-xs items-end sm:items-center justify-center p-0 sm:p-4 z-[100] hidden">
+        <div class="bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl border border-slate-200 max-w-lg w-full overflow-hidden max-h-[90vh] flex flex-col">
+            <div class="px-5 sm:px-6 py-4 border-b border-slate-100 flex items-center justify-between shrink-0">
+                <h3 id="generic-modal-title" class="text-base font-bold text-slate-900">Manage Record</h3>
+                <button type="button" onclick="closeGenericModal()" class="text-slate-400 hover:text-slate-600 p-1">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12"/></svg>
+                </button>
+            </div>
+            <form id="generic-modal-form" class="p-5 sm:p-6 space-y-4 overflow-y-auto">
+                <div id="generic-modal-fields" class="space-y-3"></div>
+                <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                    <button type="button" onclick="closeGenericModal()" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition">Cancel</button>
+                    <button type="submit" id="generic-modal-submit" class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold shadow-sm transition">Save Changes</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- SPREADSHEET IMPORT WIZARD MODAL                                       -->
+    <!-- ===================================================================== -->
+    <div id="import-modal" class="fixed inset-0 bg-slate-950/60 backdrop-blur-xs items-end sm:items-center justify-center p-0 sm:p-4 z-[105] hidden">
+        <div class="bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl border border-slate-200 max-w-4xl w-full max-h-[92vh] flex flex-col overflow-hidden">
+            <div class="px-5 sm:px-6 py-4 border-b border-slate-100 flex items-center justify-between shrink-0">
+                <div>
+                    <h3 class="text-base font-bold text-slate-900">Import Financial Data from Spreadsheet</h3>
+                    <p class="text-xs text-slate-500">Supports Excel (.xlsx, .xls) &amp; CSV &bull; Auto-detects Kahungu Monthly Matrices &amp; Standard Ledgers</p>
+                </div>
+                <button type="button" onclick="closeImportModal()" class="text-slate-400 hover:text-slate-600 p-1">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12"/></svg>
+                </button>
+            </div>
+
+            <div class="p-5 sm:p-6 overflow-y-auto space-y-5 flex-1">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-sky-50 border border-sky-200 rounded-xl p-3.5">
+                    <div class="text-xs text-sky-900">
+                        <strong>Download a sample template:</strong> Standard Ledger (Income/Expense) or Monthly Revenue Matrix (Direct Sales, New Connections, Meter Payment).
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2 shrink-0">
+                        <button type="button" onclick="downloadTemplate('xlsx', 'ledger')" class="px-3 py-1.5 bg-white border border-sky-300 hover:bg-sky-100 text-sky-800 rounded-lg text-xs font-semibold transition">Ledger .XLSX</button>
+                        <button type="button" onclick="downloadTemplate('xlsx', 'matrix')" class="px-3 py-1.5 bg-white border border-sky-300 hover:bg-sky-100 text-sky-800 rounded-lg text-xs font-semibold transition">Monthly Matrix .XLSX</button>
+                    </div>
+                </div>
+
+                <div class="flex flex-col sm:flex-row sm:items-end gap-3">
+                    <div class="flex rounded-xl border border-slate-200 p-1 bg-slate-50 text-xs font-semibold shrink-0">
+                        <button type="button" id="import-mode-analysis" onclick="setImportMode('analysis')" class="px-3 py-1.5 rounded-lg">Sales analysis (auto-detect)</button>
+                        <button type="button" id="import-mode-ledger" onclick="setImportMode('ledger')" class="px-3 py-1.5 rounded-lg">Ledger / matrix preview</button>
+                    </div>
+                    <label id="analysis-year-wrap" class="text-[11px] font-semibold text-slate-500">Start year for undated months
+                        <input type="number" id="analysis-start-year" min="2000" max="2100" placeholder="auto" class="mt-1 block w-32 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-none">
+                    </label>
+                </div>
+                <p id="analysis-help" class="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-xl p-3">Drop the Analysis workbook or the Sales &amp; Quarterly PDF as it is. Month tables and quarter blocks are found automatically, and re-importing an updated file overwrites the months it contains. Reconciled ledger entries are only overwritten by a super admin.</p>
+                <div id="analysis-result" class="hidden text-sm rounded-xl px-4 py-3 border"></div>
+
+                <div id="import-dropzone" class="border-2 border-dashed border-slate-300 rounded-2xl p-6 sm:p-8 text-center transition cursor-pointer hover:border-sky-400 hover:bg-slate-50" onclick="document.getElementById('import-file-input').click()">
+                    <input type="file" id="import-file-input" accept=".xlsx,.xls,.csv,.pdf" class="hidden">
+                    <svg class="w-9 h-9 mx-auto text-slate-400 mb-2" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m6.75 12-3-3m0 0-3 3m3-3v6m-1.5-15H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z"/></svg>
+                    <p class="text-sm font-semibold text-slate-700" id="import-file-label">Tap or drag &amp; drop an Excel, CSV or PDF file</p>
+                    <p class="text-xs text-slate-400 mt-1">Maximum file size: 5 MB</p>
+                </div>
+
+                <div id="import-preview-section" class="hidden space-y-4">
+                    <div id="import-format-badge" class="text-xs font-semibold px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800"></div>
+
+                    <div id="import-mapping-wrapper" class="bg-slate-50 border border-slate-200 rounded-xl p-4">
+                        <div class="flex items-center justify-between mb-3">
+                            <h4 class="text-xs font-bold uppercase tracking-wider text-slate-600">Column Mapping</h4>
+                            <button type="button" onclick="reparseImportPreview()" class="text-xs font-semibold text-sky-600 hover:underline">Apply Mapping</button>
+                        </div>
+                        <div id="import-mapping-grid" class="grid grid-cols-2 sm:grid-cols-4 gap-3"></div>
+                    </div>
+
+                    <div id="import-stats-bar" class="grid grid-cols-2 sm:grid-cols-4 gap-3"></div>
+
+                    <div id="import-errors-box" class="hidden bg-rose-50 border border-rose-200 rounded-xl p-3 text-xs text-rose-800 space-y-1"></div>
+
+                    <div class="border border-slate-200 rounded-xl overflow-hidden">
+                        <div class="px-4 py-2.5 bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-700">Validated Rows Preview</div>
+                        <div class="max-h-56 overflow-y-auto overflow-x-auto">
+                            <table class="w-full text-left text-xs">
+                                <thead class="bg-slate-50 text-slate-500 border-b border-slate-200 sticky top-0">
+                                    <tr>
+                                        <th class="px-3 py-2">Date</th>
+                                        <th class="px-3 py-2">Type</th>
+                                        <th class="px-3 py-2">Category</th>
+                                        <th class="px-3 py-2">Description</th>
+                                        <th class="px-3 py-2 text-right">Amount</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="import-preview-tbody" class="divide-y divide-slate-100"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="px-5 sm:px-6 py-4 border-t border-slate-100 flex justify-end gap-2 shrink-0 bg-slate-50">
+                <button type="button" onclick="closeImportModal()" class="px-4 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-semibold">Cancel</button>
+                <button type="button" id="commit-import-btn" onclick="commitSpreadsheetImport()" disabled class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-semibold shadow-sm transition">
+                    Import Valid Rows
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Gauge capture modal (camera or file) -->
+    <div id="capture-modal" class="fixed inset-0 bg-slate-950/60 backdrop-blur-xs items-end sm:items-center justify-center p-0 sm:p-4 z-[106] hidden">
+        <div class="bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl border border-slate-200 max-w-lg w-full max-h-[92vh] flex flex-col overflow-hidden">
+            <div class="px-5 py-4 border-b border-slate-100 flex items-start justify-between gap-3">
+                <div>
+                    <h3 class="text-base font-bold text-slate-900">Capture meter gauge</h3>
+                    <p id="cap-sub" class="text-xs text-slate-500 mt-0.5">—</p>
+                </div>
+                <button type="button" onclick="closeCaptureModal()" class="text-slate-400 hover:text-slate-600 p-1 text-lg leading-none">✕</button>
+            </div>
+            <div class="p-5 overflow-y-auto space-y-4">
+                <div class="rounded-2xl bg-slate-900 aspect-[4/3] overflow-hidden relative flex items-center justify-center">
+                    <video id="cap-video" autoplay playsinline muted class="hidden w-full h-full object-cover"></video>
+                    <img id="cap-preview" class="hidden w-full h-full object-contain" alt="Captured gauge preview">
+                    <p id="cap-placeholder" class="text-slate-400 text-sm px-6 text-center">Open the camera, or choose a photo of the gauge dial.</p>
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                    <button type="button" id="cap-open-cam" onclick="openLiveCamera()" class="px-3 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition">Open camera</button>
+                    <button type="button" id="cap-snap" onclick="snapLiveCamera()" class="hidden px-3 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold transition">Take photo</button>
+                    <label class="px-3 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold text-center cursor-pointer transition">Choose / take photo
+                        <input type="file" id="cap-file" accept="image/*" capture="environment" class="hidden" onchange="pickCapturedFile(event)">
+                    </label>
+                    <button type="button" id="cap-retake" onclick="resetCapture()" class="hidden px-3 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition">Retake</button>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <label class="text-[11px] font-semibold text-slate-500">Gauge reading on the dial (optional)
+                        <input type="number" id="cap-gauge" step="0.01" placeholder="e.g. 175.50" class="mt-1 block w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-none">
+                    </label>
+                    <label class="text-[11px] font-semibold text-slate-500">Note (optional)
+                        <input type="text" id="cap-note" maxlength="255" placeholder="e.g. Seal intact" class="mt-1 block w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-none">
+                    </label>
+                </div>
+                <p id="cap-error" class="hidden text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2"></p>
+            </div>
+            <div class="px-5 py-3 border-t border-slate-100 flex justify-end gap-2">
+                <button type="button" onclick="closeCaptureModal()" class="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-semibold">Cancel</button>
+                <button type="button" id="cap-save" onclick="saveCapturedPhoto()" disabled class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-semibold shadow-sm transition">Save photo</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Gauge photo gallery -->
+    <div id="gallery-modal" class="fixed inset-0 bg-slate-950/60 backdrop-blur-xs items-end sm:items-center justify-center p-0 sm:p-4 z-[106] hidden">
+        <div class="bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl border border-slate-200 max-w-3xl w-full max-h-[92vh] flex flex-col overflow-hidden">
+            <div class="px-5 py-4 border-b border-slate-100 flex items-start justify-between gap-3">
+                <div>
+                    <h3 id="gal-title" class="text-base font-bold text-slate-900">Gauge photos</h3>
+                    <p id="gal-sub" class="text-xs text-slate-500 mt-0.5"></p>
+                </div>
+                <button type="button" onclick="closeGallery()" class="text-slate-400 hover:text-slate-600 p-1 text-lg leading-none">✕</button>
+            </div>
+            <div id="gal-grid" class="p-5 overflow-y-auto grid grid-cols-2 sm:grid-cols-3 gap-3"></div>
+        </div>
+    </div>
+
+    <script src="/app.js"></script>
 </body>
 </html>
