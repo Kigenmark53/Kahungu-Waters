@@ -1214,6 +1214,45 @@ function openCustomerModal(customerId = null) {
     });
 }
 
+// Bulk import: Excel or CSV with Account number, Full name, Phone (required), Location, Status.
+function openCustomerImportModal() {
+    openGenericModal('Import customers', `
+        <div class="text-xs text-slate-600 space-y-2">
+            <p>Columns: <b>Account number</b> (optional), <b>Full name</b> and <b>Phone</b> (required), <b>Location</b> and <b>Status</b> (optional).</p>
+            <p>A row whose account number already exists updates that customer, so you can re-import an updated sheet. Format the phone column as text in Excel so leading zeros are kept.</p>
+            <div class="flex gap-4 pt-1">
+                <button type="button" onclick="downloadCustomerTemplate('xlsx')" class="text-sky-700 hover:text-sky-900 font-semibold">Download Excel template</button>
+                <button type="button" onclick="downloadCustomerTemplate('csv')" class="text-sky-700 hover:text-sky-900 font-semibold">Download CSV template</button>
+            </div>
+        </div>
+        <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">File (.xlsx, .xls or .csv, up to 4 MB)</label>
+            <input type="file" id="cust-import-file" accept=".xlsx,.xls,.csv" class="w-full text-xs">
+        </div>`,
+        importCustomers, 'Import');
+}
+
+function downloadCustomerTemplate(format) {
+    downloadWithAuth(`/api/customers/import/template?format=${format}`, `customers_template.${format}`);
+}
+
+async function importCustomers() {
+    const file = document.getElementById('cust-import-file')?.files?.[0];
+    if (!file) throw new Error('Choose a file first.');
+    const body = new FormData();
+    body.append('file', file);
+    const res = await fetch('/api/customers/import', { method: 'POST', headers: { Authorization: `Bearer ${state.token}` }, body });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+        const detail = (data.errors || []).slice(0, 3).map((e) => `row ${e.row}: ${e.error}`).join(' · ');
+        throw new Error([data.error || `Import failed (${res.status})`, detail].filter(Boolean).join(' '));
+    }
+    const skipped = data.skipped ? `, ${data.skipped} row${data.skipped === 1 ? '' : 's'} skipped` : '';
+    const firstSkip = data.errors?.[0] ? ` First: row ${data.errors[0].row}, ${data.errors[0].error}` : '';
+    showToast(`${data.inserted} added, ${data.updated} updated${skipped}.${firstSkip}`, data.skipped ? 'info' : 'success');
+    loadCustomers();
+}
+
 async function deleteCustomer(id) {
     if (!confirm('Delete this customer and all linked meters/invoices?')) return;
     try {
@@ -1600,9 +1639,10 @@ async function deleteUser(id, username) {
 
 let activeModalSubmitHandler = null;
 
-function openGenericModal(title, fieldsHtml, onSubmit) {
+function openGenericModal(title, fieldsHtml, onSubmit, submitLabel = 'Save Changes') {
     document.getElementById('generic-modal-title').textContent = title;
     document.getElementById('generic-modal-fields').innerHTML = fieldsHtml;
+    document.getElementById('generic-modal-submit').textContent = submitLabel;
     activeModalSubmitHandler = onSubmit;
     const modal = document.getElementById('generic-modal');
     modal.classList.remove('hidden');
@@ -1679,17 +1719,24 @@ async function loadCollectionMonitor() {
                 : st === 'In progress' ? 'bg-sky-50 text-sky-700 border-sky-200' : 'bg-slate-100 text-slate-500 border-slate-200';
             return `<span class="inline-flex px-2 py-0.5 rounded-full border text-[10px] font-bold ${cls}">${st}</span>`;
         };
+        // Three columns per year: meter payment (flagged), new connections (expenses), direct sales.
+        const subCols = 'border-l border-slate-200 px-3 py-1.5 text-right text-[10px] font-semibold uppercase tracking-wider text-slate-500';
         document.getElementById('monitor-months-head').innerHTML =
-            `<tr><th class="text-left px-3 py-2">Month</th>${cal.years.map((y) => `<th class="text-right px-3 py-2">${y}</th>`).join('')}</tr>`;
+            `<tr><th rowspan="2" class="text-left px-3 py-2 align-bottom">Month</th>${cal.years.map((y) => `<th colspan="3" class="border-l border-slate-200 px-3 py-2 text-center">${y}</th>`).join('')}</tr>` +
+            `<tr>${cal.years.map(() => `<th class="${subCols}">Meter payment</th><th class="${subCols}">New connections (expense)</th><th class="${subCols}">Direct sales</th>`).join('')}</tr>`;
         const cell = (c) => {
             if (c.meter_payment === null) return '<span class="text-slate-300">—</span>';
             const tone = c.status === 'Under-collected' ? 'bg-rose-50 text-rose-700 font-bold' : 'text-slate-700';
             return `<span class="inline-block px-1.5 py-0.5 rounded ${tone}" title="${esc(c.status)} · ${(c.meter_payment - d.averageMeterPayment >= 0 ? '+' : '')}${Math.round(c.meter_payment - d.averageMeterPayment).toLocaleString()} vs average">${formatKES(c.meter_payment)}</span>`;
         };
+        const plain = (v) => (v === null || v === undefined ? '<span class="text-slate-300">—</span>' : `<span class="text-slate-700">${formatKES(v)}</span>`);
         document.getElementById('monitor-months-body').innerHTML = cal.grid.map((row) => `
             <tr>
                 <td class="px-3 py-2 font-semibold text-slate-800 whitespace-nowrap">${row.label}</td>
-                ${row.cells.map((c) => `<td class="px-3 py-2 text-right whitespace-nowrap">${cell(c)}</td>`).join('')}
+                ${row.cells.map((c) => `
+                    <td class="border-l border-slate-100 px-3 py-2 text-right whitespace-nowrap">${cell(c)}</td>
+                    <td class="px-3 py-2 text-right whitespace-nowrap">${plain(c.new_connections)}</td>
+                    <td class="px-3 py-2 text-right whitespace-nowrap">${plain(c.direct_sales)}</td>`).join('')}
             </tr>`).join('');
         document.getElementById('monitor-quarters-body').innerHTML = d.quarters.slice().reverse().map((q) => `
             <tr class="${q.status === 'Under-collected' ? 'bg-rose-50/50' : ''}">

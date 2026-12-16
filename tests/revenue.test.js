@@ -79,11 +79,29 @@ test('workbook: detects side-by-side monthly tables, year wrap and quarter block
   assert.equal(p.quarterly.length, 5); // Q1'24, Q1'25, Q2'24, Q4'24, Q4'25
 });
 
-test('workbook: undated months fall back to earliest quarter year with a warning', () => {
+test('workbook: undated months start at January 2023 by default, with a warning', () => {
   const p = R.parseWorkbook(XLSX, buildAnalysisWorkbook());
-  assert.equal(p.stats.baseYear, 2024);
+  assert.equal(p.stats.baseYear, 2023);
   assert.equal(p.stats.baseYearAuto, true);
-  assert.ok(p.warnings.some((w) => /assigned to 2024/.test(w)));
+  assert.ok(p.warnings.some((w) => /start at January 2023/.test(w)));
+});
+
+test('workbook: four stacked 12-month blocks map to 2023, 2024, 2025 and 2026', () => {
+  const grid = Array.from({ length: 52 }, () => Array(3).fill(null));
+  grid[0] = ['Month', 'Direct sales', 'Meter payment'];
+  const names = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  for (let i = 0; i < 48; i++) {
+    grid[1 + i] = [names[i % 12], 1000 + i, 2000 + i];
+  }
+  const ws = XLSX.utils.aoa_to_sheet(grid);
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Analysis');
+  const p = R.parseWorkbook(XLSX, XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }));
+  const years = [...new Set(p.monthly.map((m) => m.period_year))];
+  assert.deepEqual(years, [2023, 2024, 2025, 2026]);
+  assert.equal(p.monthly.length, 48);
+  // first 12 rows are 2023: January 2023 = 2000 meter payment, December 2026 = 2047
+  assert.equal(p.monthly.find((m) => m.period_year === 2023 && m.period_month === 1).meter_payment, 2000);
+  assert.equal(p.monthly.find((m) => m.period_year === 2026 && m.period_month === 12).meter_payment, 2047);
 });
 
 test('workbook: a dated Month cell overrides the sequence year', () => {
@@ -189,6 +207,16 @@ test('reconciliation: missing, stale, mismatch and confirmed', () => {
 });
 
 
+test('calendar: each cell carries meter payment, new connections and direct sales', () => {
+  const { buildCalendar } = require('../lib/revenue');
+  const cal = buildCalendar(
+    [{ period_year: 2024, period_month: 3, meter_payment: 63400, new_connections: 78000, direct_sales: 49717 }],
+    60000, 54000,
+  );
+  const mar = cal.grid[2].cells.find((c) => c.period_year === 2024);
+  assert.deepEqual([mar.meter_payment, mar.new_connections, mar.direct_sales, mar.status], [63400, 78000, 49717, 'OK']);
+});
+
 test('calendar: fixed Jan-Dec for 2023-2026, flags use the floor, extends for other years', () => {
   const { buildCalendar } = require('../lib/revenue');
   const cal = buildCalendar(
@@ -199,6 +227,7 @@ test('calendar: fixed Jan-Dec for 2023-2026, flags use the floor, extends for ot
   assert.equal(cal.grid.length, 12);
   const jul = cal.grid[6].cells.find((c) => c.period_year === 2026);
   assert.equal(jul.status, 'OK');
+  assert.equal(jul.new_connections, null, 'streams not supplied stay null');
   const oct = cal.grid[9].cells.find((c) => c.period_year === 2026);
   assert.equal(oct.status, 'Under-collected');
   assert.equal(cal.grid[0].cells[0].status, 'No data');

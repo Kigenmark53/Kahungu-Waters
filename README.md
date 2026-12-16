@@ -10,7 +10,9 @@ A deployment-ready utility billing, water telemetry, and financial management pl
 - **Financial Management & Analytics**:
   - Track income and expense transactions in KES with filtering, search, and reconciliation locks.
   - **Spreadsheet Import Wizard (`.xlsx`, `.xls`, `.csv`)**: Drag-and-drop upload, downloadable sample templates, smart automatic column mapping, row-level validation preview, atomic batch import, and Excel/CSV export.
-  - **Collection monitor**: a Jan–Dec calendar for 2023–2026 shows meter payments per month, flags months below the threshold × average (default 90%), and flags completed quarters below their quota.
+  - **Collection monitor**: a Jan–Dec calendar for 2023–2026. For each year it shows three columns per month: **meter payment** (flagged when below the threshold × average, default 90%), **new connections** (shown as expenses), and **direct sales**. Completed quarters below their quota are flagged too.
+  - **Analysis workbook import**: the monthly tables are read as 12-month blocks. The first block is January 2023, and each later block is the next year (2024, 2025, 2026). Re-import the workbook after each update.
+  - **Customer import (Excel or CSV)**: Customers → *Import Excel / CSV*. Columns: Account number (optional), Full name and Phone (required), Location and Status (optional). Re-importing updates customers that have the same account number. Rows without an account number match on name and phone. Download the template from the same window.
   - **Interactive Graphs**: Monthly Revenue vs. Expenses & Net Cash Flow, Expense Category Breakdown, Water Consumption & Billing Trends, and Income Sources.
 - **Water Utility Operations & Leak Radar**:
   - Manage customer accounts, water hardware meters, tiered KES tariff billing (`200` standing + `45/65/85` per unit), historical leak anomaly detection, and automatic syncing of paid invoices into the financial ledger.
@@ -98,6 +100,9 @@ Kahungu-Waters/
 
 ### First sign-in (no default accounts)
 A fresh database has **no users and no default passwords**. Create the first Super Admin with `npm run user:create-super-admin`, using `DATABASE_URL` for the database you want (Neon in production, or nothing for local PGlite). Every other account is then created by a Super Admin from the **Users** page, which can also sign users out and remove them.
+
+### Customer import
+Customers → **Import Excel / CSV** accepts `.xlsx`, `.xls` or `.csv` (up to 4 MB, 5,000 rows). The header row can sit below a title, and columns can be in any order. The import is all-or-nothing: rows that are missing a name or phone are listed and not saved, and if the database rejects any row, nothing is saved.
 
 ### Removing old demo data
 Earlier versions seeded a demo ledger and five demo customers. To remove those rows from an existing database, run a dry run first, then apply it:
