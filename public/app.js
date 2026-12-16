@@ -224,6 +224,10 @@ document.getElementById('register-form').addEventListener('submit', async (e) =>
 document.getElementById('logout-btn').addEventListener('click', () => handleLogout(true));
 
 function handleLogout(notify = true) {
+    // Ends the session on the server as well (best effort), so the token stops working everywhere.
+    if (notify && state.token) {
+        fetch('/api/auth/logout', { method: 'POST', headers: { Authorization: `Bearer ${state.token}` } }).catch(() => {});
+    }
     state.token = null;
     state.user = null;
     localStorage.removeItem('kahungu_token');
@@ -1530,6 +1534,7 @@ async function loadUsers() {
                     <td class="px-3 sm:px-4 py-3 text-xs text-slate-500 hidden md:table-cell">${esc(formatDateTime(u.last_login_at))}</td>
                     <td class="px-3 sm:px-4 py-3 text-right space-x-2 whitespace-nowrap">
                         <button onclick="openUserModal(${u.user_id})" class="text-sky-600 hover:text-sky-800 font-semibold text-xs">Edit</button>
+                        ${u.user_id !== state.user.userId ? `<button onclick="signOutUser(${u.user_id}, '${esc(u.username)}')" class="text-amber-600 hover:text-amber-800 font-semibold text-xs">Sign out</button>` : ''}
                         ${u.user_id !== state.user.userId ? `<button onclick="deleteUser(${u.user_id}, '${esc(u.username)}')" class="text-rose-600 hover:text-rose-800 font-semibold text-xs">Delete</button>` : ''}
                     </td>
                 </tr>
@@ -1663,19 +1668,21 @@ async function loadCollectionMonitor() {
             tile('📉', 'Under-quota quarters', d.flaggedQuarters, d.flaggedQuarters ? 'bg-rose-100' : 'bg-emerald-100'),
         ].join('');
 
-        const months = d.months;
+        const cal = d.calendar || { years: [], grid: [] };
+        const flat = cal.grid.flatMap((row) => row.cells.map((c) => ({ ...c, label: row.label })));
+        const shortMonth = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
         if (state.charts.monitor) state.charts.monitor.destroy();
         const canvas = document.getElementById('chart-monitor');
         if (canvas && typeof Chart !== 'undefined') {
             state.charts.monitor = new Chart(canvas, {
                 type: 'bar',
                 data: {
-                    labels: months.map((m) => `${String(m.period_month).padStart(2, '0')}/${String(m.period_year).slice(2)}`),
+                    labels: flat.map((c) => `${shortMonth[c.period_month - 1]} ${String(c.period_year).slice(2)}`),
                     datasets: [
-                        { type: 'bar', label: 'Meter payment (KES)', data: months.map((m) => m.meter_payment), borderRadius: 6,
-                          backgroundColor: months.map((m) => m.status === 'Under-collected' ? '#f43f5e' : m.status === 'No data' ? '#cbd5e1' : '#0ea5e9') },
-                        { type: 'line', label: 'Average', data: months.map(() => d.averageMeterPayment), borderColor: '#0f172a', borderDash: [6, 4], pointRadius: 0 },
-                        { type: 'line', label: 'Flag floor', data: months.map(() => d.floor), borderColor: '#f97316', pointRadius: 0 },
+                        { type: 'bar', label: 'Meter payment (KES)', data: flat.map((c) => c.meter_payment), borderRadius: 4,
+                          backgroundColor: flat.map((c) => c.status === 'Under-collected' ? '#f43f5e' : c.status === 'No data' ? '#e2e8f0' : '#0ea5e9') },
+                        { type: 'line', label: 'Average', data: flat.map(() => d.averageMeterPayment), borderColor: '#0f172a', borderDash: [6, 4], pointRadius: 0 },
+                        { type: 'line', label: 'Flag floor', data: flat.map(() => d.floor), borderColor: '#f97316', pointRadius: 0, spanGaps: true },
                     ],
                 },
                 options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } } },
@@ -1688,14 +1695,18 @@ async function loadCollectionMonitor() {
                 : st === 'In progress' ? 'bg-sky-50 text-sky-700 border-sky-200' : 'bg-slate-100 text-slate-500 border-slate-200';
             return `<span class="inline-flex px-2 py-0.5 rounded-full border text-[10px] font-bold ${cls}">${st}</span>`;
         };
-        const monthName = (y, m) => new Date(Date.UTC(y, m - 1, 1)).toLocaleString('en', { month: 'short', year: 'numeric', timeZone: 'UTC' });
-        document.getElementById('monitor-months-body').innerHTML = months.slice().reverse().map((m) => `
-            <tr class="${m.status === 'Under-collected' ? 'bg-rose-50/50' : ''}">
-                <td class="px-3 py-2 font-semibold text-slate-800">${monthName(m.period_year, m.period_month)}</td>
-                <td class="px-3 py-2 text-right">${m.meter_payment === null ? '—' : formatKES(m.meter_payment)}</td>
-                <td class="px-3 py-2 text-right ${m.variancePct !== null && m.variancePct < 0 ? 'text-rose-600' : 'text-slate-600'}">${m.variancePct === null ? '—' : `${m.variancePct > 0 ? '+' : ''}${m.variancePct}%`}</td>
-                <td class="px-3 py-2">${badge(m.status)}</td>
-            </tr>`).join('') || '<tr><td colspan="4" class="px-3 py-4 text-center text-slate-400">No monthly data yet. Import a sales analysis file.</td></tr>';
+        document.getElementById('monitor-months-head').innerHTML =
+            `<tr><th class="text-left px-3 py-2">Month</th>${cal.years.map((y) => `<th class="text-right px-3 py-2">${y}</th>`).join('')}</tr>`;
+        const cell = (c) => {
+            if (c.meter_payment === null) return '<span class="text-slate-300">—</span>';
+            const tone = c.status === 'Under-collected' ? 'bg-rose-50 text-rose-700 font-bold' : 'text-slate-700';
+            return `<span class="inline-block px-1.5 py-0.5 rounded ${tone}" title="${esc(c.status)} · ${(c.meter_payment - d.averageMeterPayment >= 0 ? '+' : '')}${Math.round(c.meter_payment - d.averageMeterPayment).toLocaleString()} vs average">${formatKES(c.meter_payment)}</span>`;
+        };
+        document.getElementById('monitor-months-body').innerHTML = cal.grid.map((row) => `
+            <tr>
+                <td class="px-3 py-2 font-semibold text-slate-800 whitespace-nowrap">${row.label}</td>
+                ${row.cells.map((c) => `<td class="px-3 py-2 text-right whitespace-nowrap">${cell(c)}</td>`).join('')}
+            </tr>`).join('');
         document.getElementById('monitor-quarters-body').innerHTML = d.quarters.slice().reverse().map((q) => `
             <tr class="${q.status === 'Under-collected' ? 'bg-rose-50/50' : ''}">
                 <td class="px-3 py-2 font-semibold text-slate-800">Q${q.quarter} ${q.period_year}</td>
@@ -1955,4 +1966,15 @@ async function deleteGalleryPhoto(photoId) {
         await openGallery(state.gallery.meterId);
         loadReconciliation();
     } catch (err) { showToast(err.message, 'error'); }
+}
+
+async function signOutUser(id, username) {
+    if (!confirm(`Sign ${username} out everywhere? They will need to sign in again.`)) return;
+    try {
+        const d = await apiFetch(`/api/users/${id}/sign-out`, { method: 'POST' });
+        showToast(d.message, 'success');
+        loadUsers();
+    } catch (err) {
+        showToast(err.message, 'error');
+    }
 }

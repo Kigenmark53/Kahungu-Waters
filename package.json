@@ -7,7 +7,8 @@
     "start": "node BillingApi.js",
     "dev": "node --watch BillingApi.js",
     "test": "node --test tests/*.test.js",
-    "db:init": "node -e \"require('dotenv').config(); const { initDb, closeDb } = require('./src/config/db'); initDb().then(() => { console.log('Database initialized successfully.'); return closeDb(); }).catch(err => { console.error(err); process.exit(1); });\""
+    "db:init": "node -e \"require('dotenv').config(); const { initDb, closeDb } = require('./src/config/db'); initDb().then(() => { console.log('Database initialized successfully.'); return closeDb(); }).catch(err => { console.error(err); process.exit(1); });\"",
+    "db:purge-demo": "node scripts/purge-demo-data.js"
   },
   "engines": {
     "node": ">=20.0.0"
