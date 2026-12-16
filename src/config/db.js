@@ -1,7 +1,6 @@
 const fs = require('fs');
 const path = require('path');
 const { Pool } = require('pg');
-const bcrypt = require('bcryptjs');
 
 let pgPool = null;
 let pgliteInstance = null;
@@ -37,6 +36,10 @@ function acquirePgliteLock() {
 }
 
 async function createAdapter() {
+    const inProduction = Boolean(process.env.VERCEL) || process.env.NODE_ENV === 'production';
+    if (inProduction && !isPgUrlConfigured()) {
+        throw new Error('DATABASE_URL is not set. Production runs on Neon PostgreSQL; set DATABASE_URL to the Neon connection string.');
+    }
     if (isPgUrlConfigured()) {
         pgPool = new Pool(getPgPoolConfig(process.env.DATABASE_URL.trim()));
         pgPool.on('error', (err) => {
@@ -113,40 +116,11 @@ async function ensureSchema() {
     }
 }
 
-// Bootstrap only: creates the three sign-in accounts on an empty database.
-// No business data is seeded. Sales, customers, meters and finance figures are
-// loaded from the operator's own spreadsheets or entered in the console.
-async function seedInitialData() {
-    const runQuery = (text, params = []) => (pgPool ? pgPool.query(text, params) : pgliteInstance.query(text, params));
-    const userCountRes = await runQuery('SELECT COUNT(*)::int AS cnt FROM users');
-    if (userCountRes.rows[0].cnt > 0) return;
-
-    const superPass = process.env.SEED_SUPER_ADMIN_PASSWORD || 'SuperAdmin@2026!';
-    const adminPass = process.env.SEED_ADMIN_PASSWORD || 'Admin@2026!';
-    const userPass = process.env.SEED_USER_PASSWORD || 'Viewer@2026!';
-
-    const [superHash, adminHash, userHash] = await Promise.all([
-        bcrypt.hash(superPass, 10),
-        bcrypt.hash(adminPass, 10),
-        bcrypt.hash(userPass, 10)
-    ]);
-
-    await runQuery(
-        `INSERT INTO users (username, full_name, email, password_hash, role) VALUES
-         ($1, 'Kigen Mark (Super Admin)', 'superadmin@kahunguwaters.co.ke', $2, 'super_admin'),
-         ($3, 'Operations Admin', 'admin@kahunguwaters.co.ke', $4, 'admin'),
-         ($5, 'Finance Viewer', 'viewer@kahunguwaters.co.ke', $6, 'user')
-         ON CONFLICT (username) DO NOTHING`,
-        ['superadmin', superHash, 'admin', adminHash, 'viewer', userHash]
-    );
-}
-
 async function initDb() {
     if (!initPromise) {
         initPromise = (async () => {
             await createAdapter();
             await ensureSchema();
-            await seedInitialData();
         })().catch((err) => {
             initPromise = null;
             throw err;

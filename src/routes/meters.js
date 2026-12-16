@@ -1,6 +1,5 @@
 const express = require('express');
 const db = require('../config/db');
-const cache = require('../config/cache');
 const { authenticateToken, authorizeRoles } = require('../middleware/auth');
 const { logAuditEvent } = require('../middleware/auditLogger');
 
@@ -98,7 +97,6 @@ router.put('/:id', authenticateToken, authorizeRoles('super_admin', 'admin'), as
             ]
         );
 
-        await cache.del(`meter:${id}:last_reading`);
 
         await logAuditEvent({
             req,
@@ -131,7 +129,6 @@ router.delete('/:id', authenticateToken, authorizeRoles('super_admin'), async (r
         }
 
         await db.query('DELETE FROM meters WHERE meter_id = $1', [id]);
-        await cache.del(`meter:${id}:last_reading`);
 
         await logAuditEvent({
             req,

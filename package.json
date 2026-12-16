@@ -1,14 +1,15 @@
 {
   "name": "kahungu-waters",
   "version": "2.0.0",
-  "description": "Kahungu Water Supplies — Operations, Financial Management & RBAC Console",
+  "description": "Kahungu Water Supplies \u2014 Operations, Financial Management & RBAC Console",
   "main": "BillingApi.js",
   "scripts": {
     "start": "node BillingApi.js",
     "dev": "node --watch BillingApi.js",
     "test": "node --test tests/*.test.js",
     "db:init": "node -e \"require('dotenv').config(); const { initDb, closeDb } = require('./src/config/db'); initDb().then(() => { console.log('Database initialized successfully.'); return closeDb(); }).catch(err => { console.error(err); process.exit(1); });\"",
-    "db:purge-demo": "node scripts/purge-demo-data.js"
+    "db:purge-demo": "node scripts/purge-demo-data.js",
+    "user:create-super-admin": "node scripts/create-super-admin.js"
   },
   "engines": {
     "node": ">=20.0.0"
@@ -22,7 +23,6 @@
     "multer": "^2.1.1",
     "pdf-parse": "^1.1.1",
     "pg": "^8.21.0",
-    "redis": "^5.12.1",
     "xlsx": "^0.18.5"
   },
   "devDependencies": {

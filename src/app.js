@@ -1,7 +1,6 @@
 const path = require('path');
 const express = require('express');
 const db = require('./config/db');
-const cache = require('./config/cache');
 
 const authRoutes = require('./routes/auth');
 const userRoutes = require('./routes/users');
@@ -46,7 +45,6 @@ function createApp() {
                 status: 'ok',
                 service: 'Kahungu Water Supplies API',
                 dbMode: db.getDbMode(),
-                cacheMode: cache.getCacheMode(),
                 timestamp: new Date().toISOString()
             });
         } catch (err) {

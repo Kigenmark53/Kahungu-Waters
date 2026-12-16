@@ -10,7 +10,7 @@ const http = require('node:http');
 
 const { createApp } = require('../src/app');
 const db = require('../src/config/db');
-const cache = require('../src/config/cache');
+const { createTestAccounts } = require('./fixtures');
 
 let server, baseUrl;
 
@@ -35,6 +35,7 @@ async function login(username, password) {
 
 test.before(async () => {
     await db.initDb();
+    await createTestAccounts();
     server = http.createServer(createApp());
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
     baseUrl = `http://127.0.0.1:${server.address().port}`;
@@ -42,7 +43,6 @@ test.before(async () => {
 
 test.after(async () => {
     if (server) await new Promise((resolve) => server.close(resolve));
-    await cache.closeCache();
     await db.closeDb();
 });
 

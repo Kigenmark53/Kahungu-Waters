@@ -1,6 +1,5 @@
 const express = require('express');
 const db = require('../config/db');
-const cache = require('../config/cache');
 const { authenticateToken, authorizeRoles } = require('../middleware/auth');
 const { logAuditEvent } = require('../middleware/auditLogger');
 
@@ -93,12 +92,9 @@ router.post('/meter-reading', authenticateToken, authorizeRoles('super_admin', '
         return res.status(400).json({ error: 'Missing customerId, meterId, or currentReading.' });
     }
 
-    const redisKey = `meter:${meterId}:last_reading`;
-
     try {
         let previousReading;
-        let strategyUsed = '';
-        const cachedReading = await cache.get(redisKey);
+        const strategyUsed = 'Database Sync';
 
         const meterResult = await db.query(
             'SELECT meter_id, customer_id, meter_number, last_reading_value FROM meters WHERE meter_id = $1',
@@ -108,14 +104,7 @@ router.post('/meter-reading', authenticateToken, authorizeRoles('super_admin', '
             return res.status(404).json({ error: 'Meter record not found.' });
         }
 
-        if (cachedReading !== null) {
-            previousReading = parseFloat(cachedReading);
-            strategyUsed = `Cache Hit (${cache.getCacheMode()})`;
-        } else {
-            previousReading = parseFloat(meterResult.rows[0].last_reading_value);
-            strategyUsed = 'Database Sync';
-            await cache.setEx(redisKey, 3600, previousReading.toString());
-        }
+        previousReading = parseFloat(meterResult.rows[0].last_reading_value);
 
         const currentReadingVal = parseFloat(currentReading);
         if (Number.isNaN(currentReadingVal) || currentReadingVal < previousReading) {
@@ -164,8 +153,6 @@ router.post('/meter-reading', authenticateToken, authorizeRoles('super_admin', '
         } finally {
             dbClient.release();
         }
-
-        await cache.setEx(redisKey, 3600, currentReadingVal.toString());
 
         await logAuditEvent({
             req,
@@ -273,8 +260,6 @@ router.post('/pay-invoice', authenticateToken, authorizeRoles('super_admin', 'ad
     } finally {
         dbClient.release();
     }
-
-    await cache.del(`meter:${invoice.meter_id}:last_reading`);
 
     await logAuditEvent({
         req,

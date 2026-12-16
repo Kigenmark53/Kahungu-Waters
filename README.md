@@ -22,8 +22,9 @@ A deployment-ready utility billing, water telemetry, and financial management pl
   - Every signed-in user has a **Sign out** option; signing out ends the session on the server, so the token stops working on every device.
   - Super Admins can add, edit and remove users, and sign any other user out from the Users page.
 - **Deployment Ready**:
-  - Works out of the box locally with embedded PostgreSQL (`@electric-sql/pglite`) and in-memory cache fallback when `DATABASE_URL` / `REDIS_URL` are not configured.
-  - Production-ready for **Vercel** (`vercel.json` + `api/index.js`) with **Neon / Supabase / Standard PostgreSQL** and optional **Redis**, plus automatic idempotent schema initialization (`src/config/schema.sql`).
+  - Production runs on **Vercel** (`vercel.json` + `api/index.js`) with **Neon PostgreSQL** as the only database. The app refuses to start in production without `DATABASE_URL`.
+  - Local development works without any setup: when `DATABASE_URL` is unset, an embedded PostgreSQL (`@electric-sql/pglite`) is used. The schema is created automatically (`src/config/schema.sql`).
+  - No Redis and no default passwords: a fresh database has no accounts until the first Super Admin is created (see below).
 
 ---
 
@@ -39,8 +40,7 @@ Kahungu-Waters/
 │   └── style.css                # Custom styles & animations
 ├── src/
 │   ├── config/
-│   │   ├── db.js                # pg.Pool (prod) / PGlite (local fallback) + auto schema & seed
-│   │   ├── cache.js             # Redis client with automatic in-memory TTL fallback
+│   │   ├── db.js                # Neon / pg.Pool (production) or PGlite (local only) + auto schema
 │   │   └── schema.sql           # Full PostgreSQL schema
 │   ├── middleware/
 │   │   ├── auth.js              # JWT verification & RBAC role guards
@@ -56,6 +56,9 @@ Kahungu-Waters/
 │   └── app.js                   # Express application factory
 ├── tests/
 │   └── api.test.js              # Automated integration & RBAC test suite
+├── scripts/
+│   ├── create-super-admin.js    # Creates the first Super Admin (password typed privately)
+│   └── purge-demo-data.js       # Removes rows from the old demo seed (dry run by default)
 ├── BillingApi.js                # Standalone Node server entrypoint
 ├── vercel.json                  # Vercel routing & security headers
 ├── .env.example                 # Environment variables template
@@ -76,22 +79,25 @@ Kahungu-Waters/
    cp .env.example .env
    ```
 
-3. **Run the server**:
+3. **Create the first Super Admin** (once per database):
+   ```bash
+   npm run user:create-super-admin
+   ```
+   You are asked for a username, full name, and a password of at least 8 characters, typed at a hidden prompt.
+
+4. **Run the server**:
    ```bash
    npm start
    ```
    Open `http://localhost:3000`.
 
-4. **Run automated tests**:
+5. **Run automated tests**:
    ```bash
    npm test
    ```
 
-### Default Accounts (on fresh empty database)
-A fresh database contains only these three sign-in accounts; no sales, customer or meter data is seeded. Set custom bootstrap passwords via `SEED_SUPER_ADMIN_PASSWORD`, `SEED_ADMIN_PASSWORD`, and `SEED_USER_PASSWORD` in `.env` before first run. Defaults (change them before going live):
-- **Super Admin**: `superadmin` / `SuperAdmin@2026!`
-- **Admin**: `admin` / `Admin@2026!`
-- **User (View Only)**: `viewer` / `Viewer@2026!`
+### First sign-in (no default accounts)
+A fresh database has **no users and no default passwords**. Create the first Super Admin with `npm run user:create-super-admin`, using `DATABASE_URL` for the database you want (Neon in production, or nothing for local PGlite). Every other account is then created by a Super Admin from the **Users** page, which can also sign users out and remove them.
 
 ### Removing old demo data
 Earlier versions seeded a demo ledger and five demo customers. To remove those rows from an existing database, run a dry run first, then apply it:
@@ -107,14 +113,15 @@ Only rows that match the old seed (reference codes `MTR-/CON-/DIR-YYYY-MM`, the 
 
 ## ☁️ Deploying to Vercel + Neon PostgreSQL
 
-1. Provision a PostgreSQL database (e.g., **Neon**, **Supabase**, or **Vercel Postgres**).
+1. Create a Neon project and copy its connection string (with `?sslmode=require`).
 2. Import this repository into **Vercel**.
-3. Set the following **Environment Variables** in Vercel Project Settings:
-   - `DATABASE_URL` — your PostgreSQL connection string (`?sslmode=require`)
+3. Set these **Environment Variables** in Vercel Project Settings:
+   - `DATABASE_URL` — the Neon connection string
    - `JWT_SECRET` — a strong random 64-character secret
    - `NODE_ENV=production`
-   - `DEMO_MODE=false` *(recommended for production so demo quick-fill buttons are hidden)*
-   - *(Optional)* `REDIS_URL` — Upstash/managed Redis URL
-   - *(Optional)* `SEED_SUPER_ADMIN_PASSWORD`, `SEED_ADMIN_PASSWORD`, `SEED_USER_PASSWORD`
-4. Deploy! Vercel serves `public/` directly via CDN, routes `/api/*` through `api/index.js`, and automatically runs the idempotent schema migration & initial bootstrap on first cold start.
-5. Verify deployment health at `https://<your-domain>/api/health`.
+4. Deploy. Vercel serves `public/` from the CDN and routes `/api/*` through `api/index.js`. On the first request the schema is created automatically. The database starts empty.
+5. Create the first Super Admin against Neon, from a terminal on your own machine:
+   ```bash
+   DATABASE_URL="postgresql://…neon.tech/neondb?sslmode=require" npm run user:create-super-admin
+   ```
+6. Verify deployment health at `https://<your-domain>/api/health` (`dbMode` should be `postgres`).

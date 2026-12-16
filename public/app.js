@@ -116,15 +116,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     setupAuthTabs();
     setupDropzone();
 
-    try {
-        const demo = await fetch('/api/auth/demo-status').then((r) => r.json());
-        if (demo.demoMode) {
-            document.getElementById('demo-quickfill').classList.remove('hidden');
-        }
-    } catch {
-        // Ignore
-    }
-
     if (state.token) {
         try {
             const me = await apiFetch('/api/auth/me');
@@ -163,13 +154,6 @@ function setupAuthTabs() {
 function hideAuthMessages() {
     document.getElementById('auth-error').classList.add('hidden');
     document.getElementById('auth-success').classList.add('hidden');
-}
-
-function quickFillDemo(username, password) {
-    document.getElementById('tab-signin').click();
-    document.getElementById('login-username').value = username;
-    document.getElementById('login-password').value = password;
-    document.getElementById('login-form').dispatchEvent(new Event('submit'));
 }
 
 document.getElementById('login-form').addEventListener('submit', async (e) => {
