@@ -188,3 +188,19 @@ test('reconciliation: missing, stale, mismatch and confirmed', () => {
     { total: 3, confirmed: 1, mismatch: 1, stale: 0, missing: 1 });
 });
 
+
+test('calendar: fixed Jan-Dec for 2023-2026, flags use the floor, extends for other years', () => {
+  const { buildCalendar } = require('../lib/revenue');
+  const cal = buildCalendar(
+    [{ period_year: 2026, period_month: 7, meter_payment: 100000 }, { period_year: 2026, period_month: 10, meter_payment: 50000 }],
+    90000, 81000,
+  );
+  assert.deepEqual(cal.years, [2023, 2024, 2025, 2026]);
+  assert.equal(cal.grid.length, 12);
+  const jul = cal.grid[6].cells.find((c) => c.period_year === 2026);
+  assert.equal(jul.status, 'OK');
+  const oct = cal.grid[9].cells.find((c) => c.period_year === 2026);
+  assert.equal(oct.status, 'Under-collected');
+  assert.equal(cal.grid[0].cells[0].status, 'No data');
+  assert.deepEqual(buildCalendar([{ period_year: 2027, period_month: 1, meter_payment: 1 }], null, null).years, [2023, 2024, 2025, 2026, 2027]);
+});

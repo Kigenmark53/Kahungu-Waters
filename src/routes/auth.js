@@ -75,7 +75,7 @@ router.post('/login', async (req, res) => {
         await db.query('UPDATE users SET last_login_at = CURRENT_TIMESTAMP WHERE user_id = $1', [user.user_id]);
 
         const token = jwt.sign(
-            { userId: user.user_id, username: user.username, role },
+            { userId: user.user_id, username: user.username, role, sv: user.session_version ?? 0 },
             getJwtSecret(),
             { expiresIn: '24h' }
         );
@@ -155,6 +155,24 @@ router.post('/register', async (req, res) => {
         if (err.code === '23505') {
             return res.status(409).json({ error: 'Username already exists.' });
         }
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// Ends every session of the signed-in user (all devices), so the token stops working server-side.
+router.post('/logout', authenticateToken, async (req, res) => {
+    try {
+        await db.query('UPDATE users SET session_version = session_version + 1 WHERE user_id = $1', [req.user.userId]);
+        await logAuditEvent({
+            req,
+            action: 'AUTH_LOGOUT',
+            entityType: 'user',
+            entityId: req.user.userId,
+            severity: 'INFO',
+            details: { username: req.user.username }
+        });
+        res.json({ status: 'Success', message: 'Signed out.' });
+    } catch (err) {
         res.status(500).json({ error: err.message });
     }
 });

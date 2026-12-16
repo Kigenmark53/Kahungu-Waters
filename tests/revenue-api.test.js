@@ -34,7 +34,7 @@ async function req(path, { method = 'GET', token = null, body = null } = {}) {
 
 // Same figures as the "Sales & Quarterly Summary" PDF, laid out as a workbook:
 // quarter blocks across the top, a dated Month table below.
-function buildReportWorkbook() {
+function buildReportWorkbook(julMeterOverride = null) {
     const aoa = [];
     aoa.push(['', 'Q1 2025', 'Q2 2025', 'Q3 2025', 'Q4 2025', 'Q1 2026', 'Q2 2026', 'Q3 2026', 'Q4 2026 (Oct–Nov)']);
     aoa.push(['Direct sales', 11763, 12670, 12354, 13205, 12869, 13270, 13842, 7849]);
@@ -43,7 +43,7 @@ function buildReportWorkbook() {
     aoa.push(['Total', 294283, 309180, 303714, 314255, 310019, 318890, 314162, 217369]);
     aoa.push([]);
     aoa.push(['Month', 'Direct sales', 'New connections', 'Meter payment']);
-    aoa.push(['July 2026', 4718, 2400, 101810]);
+    aoa.push(['July 2026', 4718, 2400, julMeterOverride ?? 101810]);
     aoa.push(['August 2026', 4700, 2100, 101685]);
     aoa.push(['September 2026', 4424, 800, 91525]);
     aoa.push(['October 2026', 7000, 16840, 86400]);
@@ -93,17 +93,20 @@ test('RBAC: viewer can read the monitor but cannot import sales analysis', async
     assert.equal(imp.status, 403);
 });
 
-test('Monitor reads the seeded ledger: 44 months of meter payments, KES average', async () => {
+test('Monitor starts empty: no demo ledger, fixed Jan-Dec calendar for 2023-2026', async () => {
     const res = await req('/api/revenue/monitor', { token: tokens.user });
     assert.equal(res.status, 200);
     assert.equal(res.data.threshold, 0.9);
-    assert.ok(res.data.monthsRecorded >= 40, `months recorded ${res.data.monthsRecorded}`);
-    const jul26 = res.data.months.find((m) => m.period_year === 2026 && m.period_month === 7);
-    assert.equal(jul26.meter_payment, 102350); // seeded value before the report update
-    assert.ok(res.data.averageMeterPayment > 0);
+    assert.equal(res.data.monthsRecorded, 0, 'no months are seeded');
+    assert.equal(res.data.averageMeterPayment, 0);
+    assert.deepEqual(res.data.calendar.years, [2023, 2024, 2025, 2026]);
+    assert.equal(res.data.calendar.grid.length, 12);
+    assert.equal(res.data.calendar.grid[0].label, 'January');
+    assert.equal(res.data.calendar.grid[11].label, 'December');
+    assert.ok(res.data.calendar.grid.every((row) => row.cells.every((c) => c.status === 'No data')));
 });
 
-test('Admin import: new months are added, reconciled seed rows are left alone', async () => {
+test('Admin import into an empty ledger adds months as Completed', async () => {
     const res = await req('/api/revenue/import-analysis', {
         method: 'POST', token: tokens.admin,
         body: uploadForm('file', buildReportWorkbook(), 'report.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),
@@ -112,24 +115,57 @@ test('Admin import: new months are added, reconciled seed rows are left alone', 
     assert.equal(res.data.format, 'workbook');
     assert.equal(res.data.detected.quarterlyRows, 8);
     assert.equal(res.data.detected.monthlyRows, 6);
-    assert.ok(res.data.detected.skippedReconciled > 0);
-    assert.ok(res.data.warnings.some((w) => /reconciled/.test(w)));
+    assert.equal(res.data.detected.skippedReconciled, 0);
 
     const monthly = await req('/api/revenue/monthly', { token: tokens.user });
     const oct = monthly.data.find((m) => m.period_year === 2026 && m.period_month === 10);
     assert.equal(Number(oct.meter_payment), 86400);
-    const jul = monthly.data.find((m) => m.period_year === 2026 && m.period_month === 7);
-    assert.equal(Number(jul.meter_payment), 102350, 'admin must not overwrite reconciled July');
+    const monitor = await req('/api/revenue/monitor', { token: tokens.user });
+    const octCell = monitor.data.calendar.grid[9].cells.find((c) => c.period_year === 2026);
+    assert.equal(octCell.meter_payment, 86400);
+    assert.equal(octCell.status, 'Under-collected');
+    const jan23 = monitor.data.calendar.grid[0].cells[0];
+    assert.equal(jan23.status, 'No data', 'months without an import stay blank');
 });
 
-test('Super admin import overwrites reconciled rows with the updated figures', async () => {
-    const res = await req('/api/revenue/import-analysis', {
+test('Super admin import marks rows Reconciled; admins cannot overwrite them', async () => {
+    const sup = await req('/api/revenue/import-analysis', {
         method: 'POST', token: tokens.superadmin,
         body: uploadForm('file', buildReportWorkbook(), 'report.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),
     });
-    assert.equal(res.status, 200, JSON.stringify(res.data));
-    assert.equal(res.data.detected.skippedReconciled, 0);
+    assert.equal(sup.status, 200, JSON.stringify(sup.data));
+    assert.equal(sup.data.detected.skippedReconciled, 0);
+
+    const adm = await req('/api/revenue/import-analysis', {
+        method: 'POST', token: tokens.admin,
+        body: uploadForm('file', buildReportWorkbook(999), 'report.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),
+    });
+    assert.equal(adm.status, 200, JSON.stringify(adm.data));
+    assert.ok(adm.data.detected.skippedReconciled > 0);
+    assert.ok(adm.data.warnings.some((w) => /reconciled/.test(w)));
+
     const monthly = await req('/api/revenue/monthly', { token: tokens.user });
+    const jul = monthly.data.find((m) => m.period_year === 2026 && m.period_month === 7);
+    assert.equal(Number(jul.meter_payment), 101810, 'admin must not overwrite reconciled July');
+});
+
+test('Super admin import overwrites reconciled rows with the updated figures', async () => {
+    const changed = await req('/api/revenue/import-analysis', {
+        method: 'POST', token: tokens.superadmin,
+        body: uploadForm('file', buildReportWorkbook(999), 'report.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),
+    });
+    assert.equal(changed.status, 200);
+    assert.equal(changed.data.detected.skippedReconciled, 0);
+    let monthly = await req('/api/revenue/monthly', { token: tokens.user });
+    assert.equal(Number(monthly.data.find((m) => m.period_year === 2026 && m.period_month === 7).meter_payment), 999);
+
+    // Restore the report figures so the monitor tests below use the published numbers.
+    const restore = await req('/api/revenue/import-analysis', {
+        method: 'POST', token: tokens.superadmin,
+        body: uploadForm('file', buildReportWorkbook(), 'report.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),
+    });
+    assert.equal(restore.status, 200);
+    monthly = await req('/api/revenue/monthly', { token: tokens.user });
     const jul = monthly.data.find((m) => m.period_year === 2026 && m.period_month === 7);
     assert.equal(Number(jul.meter_payment), 101810);
     const sep = monthly.data.find((m) => m.period_year === 2026 && m.period_month === 9);
@@ -169,9 +205,13 @@ test('Analysis import rejects a spreadsheet with no revenue tables', async () =>
 const PNG_1PX = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
 
 test('Gauge photos: upload, reconcile, view, and role limits', async () => {
-    const meters = await req('/api/meters', { token: tokens.user });
-    const meter = meters.data.find((m) => m.meter_number === 'KHG-MTR-001');
-    assert.ok(meter, 'seed meter present');
+    const cust = await req('/api/customers', { method: 'POST', token: tokens.admin, body: { fullName: 'Test Client', phone: '+254700000001', location: 'Zone T' } });
+    assert.equal(cust.status, 201, JSON.stringify(cust.data));
+    const mk = await req('/api/meters', { method: 'POST', token: tokens.admin, body: { meterNumber: 'KHG-MTR-001', customerId: cust.data.customer_id, lastReadingValue: 245.5 } });
+    assert.equal(mk.status, 201, JSON.stringify(mk.data));
+    const mk2 = await req('/api/meters', { method: 'POST', token: tokens.admin, body: { meterNumber: 'KHG-MTR-002', customerId: cust.data.customer_id, lastReadingValue: 410 } });
+    assert.equal(mk2.status, 201, JSON.stringify(mk2.data));
+    const meter = { meter_id: mk.data.meter_id };
 
     // Viewer cannot upload
     const denied = await req(`/api/meters/${meter.meter_id}/photos`, {

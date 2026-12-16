@@ -254,17 +254,13 @@ test('Financial Management Spreadsheet Import (.xlsx) previews, imports, updates
     assert.equal(superRollback.status, 200);
 });
 
-test('Seeded Kahungu 2023-2026 historical analytics match PDF totals and support matrix .xlsx import', async () => {
+test('Finance starts without demo data: analytics only reflect entries made in this run', async () => {
     const analytics = await req('/api/finance/analytics?year=all', { token: tokens.user });
     assert.equal(analytics.status, 200);
-    // Note: earlier billing test added 650 KES billing_payment; base PDF revenue is 5,005,803
-    assert.ok(analytics.data.kpis.totalIncome >= 5005803, 'Expected seeded PDF cumulative revenue >= 5,005,803');
-    assert.equal(analytics.data.annualSummary.length, 4);
-    assert.equal(analytics.data.annualSummary[0].year, 2023);
-    assert.equal(analytics.data.annualSummary[0].totalIncome, 1635711);
-    assert.equal(analytics.data.annualSummary[1].totalIncome, 1450908);
-    assert.equal(analytics.data.annualSummary[2].totalIncome, 1146444);
-    assert.ok(analytics.data.kpis.leakAlerts >= 1, 'Expected at least 1 seeded leak alert');
+    // The only income so far is the 650 KES billing payment recorded earlier in this run.
+    assert.equal(analytics.data.kpis.totalIncome, 650);
+    assert.ok(Array.isArray(analytics.data.annualSummary));
+    assert.ok(!analytics.data.annualSummary.some((y) => y.year === 2023), 'no seeded 2023 rows');
 
     // Test Kahungu Monthly Matrix spreadsheet preview & import
     const wb = XLSX.utils.book_new();

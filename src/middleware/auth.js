@@ -34,7 +34,7 @@ async function authenticateToken(req, res, next) {
         const decoded = jwt.verify(token, getJwtSecret());
         // Verify user still exists and is active (also picks up role changes immediately)
         const userCheck = await db.query(
-            'SELECT user_id, username, full_name, role, is_active FROM users WHERE user_id = $1',
+            'SELECT user_id, username, full_name, role, is_active, session_version FROM users WHERE user_id = $1',
             [decoded.userId]
         );
 
@@ -45,6 +45,10 @@ async function authenticateToken(req, res, next) {
         const userRow = userCheck.rows[0];
         if (!userRow.is_active) {
             return res.status(403).json({ error: 'Account has been deactivated. Contact a Super Admin.' });
+        }
+
+        if ((decoded.sv ?? 0) !== (userRow.session_version ?? 0)) {
+            return res.status(401).json({ error: 'You were signed out. Please sign in again.' });
         }
 
         req.user = {

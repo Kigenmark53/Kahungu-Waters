@@ -4,7 +4,7 @@ const XLSX = require('xlsx');
 const db = require('../config/db');
 const { authenticateToken, authorizeRoles } = require('../middleware/auth');
 const { logAuditEvent } = require('../middleware/auditLogger');
-const { parseWorkbook, parseReportPdf, buildMonitor, resolveThreshold } = require('../../lib/revenue');
+const { parseWorkbook, parseReportPdf, buildMonitor, buildCalendar, resolveThreshold } = require('../../lib/revenue');
 
 const router = express.Router();
 
@@ -198,11 +198,15 @@ router.get('/monthly', authenticateToken, authorizeRoles('super_admin', 'admin',
 router.get('/monitor', authenticateToken, authorizeRoles('super_admin', 'admin', 'user'), async (req, res) => {
     try {
         const threshold = resolveThreshold(req.query.threshold ?? process.env.UNDER_COLLECTION_THRESHOLD);
-        let monthly = await loadMonthlyFromLedger();
+        const allMonthly = await loadMonthlyFromLedger();
+        let monthly = allMonthly;
         const windowN = parseInt(req.query.months, 10);
         if (windowN > 0) monthly = monthly.slice(-windowN);
         const quarterly = await loadQuarterly();
-        res.json(buildMonitor(monthly, quarterly, threshold));
+        const monitor = buildMonitor(monthly, quarterly, threshold);
+        // Calendar always covers every recorded month, regardless of the averaging window.
+        const calendar = buildCalendar(allMonthly, monitor.averageMeterPayment, monitor.floor);
+        res.json({ ...monitor, calendar });
     } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
