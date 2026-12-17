@@ -300,3 +300,45 @@ test('Super Admin can inspect System Audit Logs including RBAC security events',
     assert.ok(logsRes.data.logs.length > 0, 'Expected security audit events to be recorded');
     assert.ok(logsRes.data.stats.total_events > 0);
 });
+
+test('Invoice PDF: admin and super admin can download; user and anonymous cannot', async () => {
+    const cust = await req('/api/customers', {
+        method: 'POST', token: tokens.admin,
+        body: { fullName: 'PDF Test Client', phone: '+254700123456', location: 'Kahungu North' }
+    });
+    assert.equal(cust.status, 201);
+    const mtr = await req('/api/meters', {
+        method: 'POST', token: tokens.admin,
+        body: { meterNumber: 'KHG-PDF-01', customerId: cust.data.customer_id, lastReadingValue: 200 }
+    });
+    const inv = await req('/api/meter-reading', {
+        method: 'POST', token: tokens.admin,
+        body: { customerId: cust.data.customer_id, meterId: mtr.data.meter_id, currentReading: 225 }
+    });
+    assert.equal(inv.status, 201);
+    const invoiceId = inv.data.data.invoiceId;
+
+    // Admin: PDF comes back as an attachment
+    const adminPdf = await fetch(`${baseUrl}/api/invoices/${invoiceId}/pdf`, { headers: { Authorization: `Bearer ${tokens.admin}` } });
+    assert.equal(adminPdf.status, 200);
+    assert.equal(adminPdf.headers.get('content-type'), 'application/pdf');
+    assert.match(adminPdf.headers.get('content-disposition'), new RegExp(`invoice-${invoiceId}\\.pdf`));
+    const bytes = Buffer.from(await adminPdf.arrayBuffer());
+    assert.equal(bytes.subarray(0, 5).toString('latin1'), '%PDF-');
+    assert.ok(bytes.subarray(-6).toString('latin1').includes('%%EOF'));
+
+    // Super admin: allowed
+    const superRes = await fetch(`${baseUrl}/api/invoices/${invoiceId}/pdf`, { headers: { Authorization: `Bearer ${tokens.superadmin}` } });
+    assert.equal(superRes.status, 200);
+
+    // Read-only user and anonymous: blocked
+    assert.equal((await req(`/api/invoices/${invoiceId}/pdf`, { token: tokens.user })).status, 403);
+    assert.equal((await req(`/api/invoices/${invoiceId}/pdf`)).status, 401);
+
+    // Unknown and invalid ids
+    assert.equal((await req('/api/invoices/999999/pdf', { token: tokens.admin })).status, 404);
+    assert.equal((await req('/api/invoices/abc/pdf', { token: tokens.admin })).status, 400);
+
+    // Cleanup
+    assert.equal((await req(`/api/customers/${cust.data.customer_id}`, { method: 'DELETE', token: tokens.superadmin })).status, 200);
+});

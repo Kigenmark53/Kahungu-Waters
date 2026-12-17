@@ -20,6 +20,7 @@ A deployment-ready utility billing, water telemetry, and financial management pl
   - **`super_admin` (Super Admin)**: Full system control — the **only** role allowed to manipulate/override data (delete records, void/override invoice statuses, calibrate meter baselines, edit reconciled entries, rollback import batches, manage users/roles) and **view System Logs**.
   - **`admin` (Admin)**: Can **add** and **edit** operational and financial data (customers, meters, meter readings, invoice payments, transactions, spreadsheet imports). Cannot delete, override/manipulate locked data, manage users, or view system logs.
   - **`user` (User)**: **Read-only** access to view dashboards, graphs, financial ledger, customers, meters, and invoices.
+  - **Invoice PDFs**: `GET /api/invoices/:id/pdf` (and the **PDF** button in Invoices & Billing) produces a one-page invoice with the customer, meter readings, tariff tiers, and amount due. Available to `super_admin` and `admin` only. Each download is recorded in the audit log.
 - **Sessions & Users**:
   - Every signed-in user has a **Sign out** option; signing out ends the session on the server, so the token stops working on every device.
   - Super Admins can add, edit and remove users, and sign any other user out from the Users page.
@@ -52,7 +53,7 @@ Kahungu-Waters/
 │   │   ├── users.js             # User & RBAC management (Super Admin only)
 │   │   ├── customers.js         # Customer accounts CRUD
 │   │   ├── meters.js            # Water meters CRUD & Super Admin calibration
-│   │   ├── billing.js           # Meter readings, leak radar, invoices & settlements
+│   │   ├── billing.js           # Meter readings, leak radar, invoices & settlements, invoice PDF
 │   │   ├── finance.js           # Financial ledger, analytics, spreadsheet import/export
 │   │   └── logs.js              # System audit logs (Super Admin only)
 │   └── app.js                   # Express application factory
