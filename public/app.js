@@ -281,7 +281,7 @@ const VIEW_META = {
     operations: { title: 'Water Operations', subtitle: 'Subscribers, meter hardware registry & leak telemetry' },
     invoices: { title: 'Invoices & Billing', subtitle: 'Billed utility statements and cash collection settlements' },
     logs: { title: 'System Audit Logs', subtitle: 'Tamper-evident security & data manipulation trail (Super Admin)' },
-    reconcile: { title: 'Meter Reconciliation', subtitle: 'Gauge photos confirm each client\'s allocated meter and reading' },
+    reconcile: { title: 'Meter Reconciliation', subtitle: 'Gauge photos confirm each client\'s allocated meter and reading. Use Capture on a meter to take its gauge photo' },
     users: { title: 'Users & RBAC Control', subtitle: 'Provision staff accounts and assign permission roles' }
 };
 
@@ -1134,7 +1134,7 @@ async function loadMeters() {
             ).join('');
         }
 
-        const { canEdit, canDelete } = state.permissions;
+        const { canAdd, canEdit, canDelete } = state.permissions;
         const tbody = document.getElementById('meters-table-body');
         if (rows.length === 0) {
             tbody.innerHTML = `<tr><td colspan="5" class="px-4 py-6 text-center text-slate-400">No meters registered.</td></tr>`;
@@ -1150,6 +1150,7 @@ async function loadMeters() {
                 <td class="px-3 sm:px-4 py-3 font-mono-code text-xs font-semibold text-sky-700">${parseFloat(m.last_reading_value).toLocaleString()} units</td>
                 <td class="px-3 sm:px-4 py-3 hidden sm:table-cell"><span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-sky-50 text-sky-700">${esc(m.status || 'Active')}</span></td>
                 <td class="px-3 sm:px-4 py-3 text-right space-x-2 whitespace-nowrap">
+                    ${canAdd ? `<button onclick="openCaptureModal(${m.meter_id})" class="text-emerald-700 hover:text-emerald-900 font-semibold text-xs">Photo</button>` : ''}
                     ${canEdit ? `<button onclick="openMeterModal(${m.meter_id})" class="text-sky-600 hover:text-sky-800 font-semibold text-xs">Edit</button>` : ''}
                     ${canDelete ? `<button onclick="deleteMeter(${m.meter_id})" class="text-rose-600 hover:text-rose-800 font-semibold text-xs">Delete</button>` : ''}
                     ${!canEdit && !canDelete ? '<span class="text-xs text-slate-400">View</span>' : ''}
@@ -1159,6 +1160,13 @@ async function loadMeters() {
     } catch (err) {
         showToast(err.message, 'error');
     }
+}
+
+// Opens the Record Meter Reading form, which creates the invoice.
+function goToInvoiceGenerator() {
+    switchView('operations');
+    document.getElementById('reading-form')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    document.getElementById('read-current')?.focus();
 }
 
 function openCustomerModal(customerId = null) {

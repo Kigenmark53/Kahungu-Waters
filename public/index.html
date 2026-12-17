@@ -656,6 +656,7 @@
                                 <p class="text-xs text-slate-500">Paid settlements automatically post to Meter Payments in the Financial Ledger</p>
                             </div>
                             <div class="flex items-center gap-2">
+                                <button type="button" data-perm="add" onclick="goToInvoiceGenerator()" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold whitespace-nowrap">+ Generate invoice</button>
                                 <input type="text" id="inv-search" oninput="loadInvoices()" placeholder="Search customer, meter..." class="flex-1 sm:w-44 px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs outline-none">
                                 <select id="inv-filter-status" onchange="loadInvoices()" class="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium outline-none">
                                     <option value="All">All Statuses</option>
