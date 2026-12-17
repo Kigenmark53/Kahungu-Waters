@@ -1700,23 +1700,6 @@ document.getElementById('generic-modal-form').addEventListener('submit', async (
 
 
 // =========================================================================
-function renderQuotaChart(quarters) {
-    if (state.charts.quota) state.charts.quota.destroy();
-    const canvas = document.getElementById('chart-quota');
-    if (!canvas || typeof Chart === 'undefined') return;
-    state.charts.quota = new Chart(canvas, {
-        type: 'bar',
-        data: {
-            labels: quarters.map((q) => `Q${q.quarter} ${q.period_year}`),
-            datasets: [
-                { label: 'Quota (KES)', data: quarters.map((q) => q.quota), backgroundColor: '#94a3b8', borderRadius: 4 },
-                { label: 'Total collected (KES)', data: quarters.map((q) => q.total), backgroundColor: '#0ea5e9', borderRadius: 4 },
-            ],
-        },
-        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } } },
-    });
-}
-
 // COLLECTION MONITOR (meter payments vs average, quarterly quota)
 // =========================================================================
 
@@ -1786,7 +1769,6 @@ async function loadCollectionMonitor() {
                     <td class="px-3 py-2 text-right whitespace-nowrap">${plain(c.new_connections)}</td>
                     <td class="px-3 py-2 text-right whitespace-nowrap">${plain(c.direct_sales)}</td>`).join('')}
             </tr>`).join('');
-        renderQuotaChart(d.quarters);
     } catch (err) {
         document.getElementById('monitor-kpis').innerHTML = `<p class="text-xs text-rose-700">${esc(err.message)}</p>`;
     }
