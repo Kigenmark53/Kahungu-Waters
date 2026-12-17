@@ -397,7 +397,7 @@ async function loadFinanceAnalytics() {
         renderCashflowChart(data.monthlySeries);
         renderRevenueMixChart(data.revenueMix);
         renderQuarterlyChart(data.quarterlySeries);
-        renderExpenseCategoryChart(data.expenseByCategory);
+        renderRevenueExpenseChart(data.kpis);
         renderWaterTrendChart(data.waterConsumptionSeries);
         renderAnnualSummaryTable(data.annualSummary);
     } catch (err) {
@@ -524,17 +524,20 @@ function renderQuarterlyChart(quarters) {
     });
 }
 
-function renderExpenseCategoryChart(categories) {
+function renderRevenueExpenseChart(kpis) {
     destroyChart('expensesCat');
     const ctx = document.getElementById('chart-expenses-cat');
-    const palette = ['#f43f5e', '#8b5cf6', '#0ea5e9', '#14b8a6', '#f59e0b', '#64748b'];
+    const income = Number(kpis.totalIncome) || 0;
+    const expense = Number(kpis.totalExpense) || 0;
+    const total = income + expense;
+    const empty = total === 0;
     state.charts.expensesCat = new Chart(ctx, {
         type: 'doughnut',
         data: {
-            labels: categories.length ? categories.map((c) => c.category) : ['No Expenses'],
+            labels: empty ? ['No data'] : ['Revenue', 'Expenses'],
             datasets: [{
-                data: categories.length ? categories.map((c) => c.total) : [1],
-                backgroundColor: categories.length ? categories.map((_, i) => palette[i % palette.length]) : ['#e2e8f0'],
+                data: empty ? [1] : [income, expense],
+                backgroundColor: empty ? ['#e2e8f0'] : ['#10b981', '#f43f5e'],
                 borderWidth: 2,
                 borderColor: '#ffffff'
             }]
@@ -544,7 +547,12 @@ function renderExpenseCategoryChart(categories) {
             maintainAspectRatio: false,
             cutout: '62%',
             plugins: {
-                legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 11 } } }
+                legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 11 } } },
+                tooltip: {
+                    callbacks: {
+                        label: (c) => `${c.label}: ${formatKES(c.raw)} (${total ? Math.round((c.raw / total) * 1000) / 10 : 0}%)`
+                    }
+                }
             }
         }
     });
