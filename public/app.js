@@ -1773,9 +1773,8 @@ async function loadCollectionMonitor() {
             <tr class="${q.status === 'Under-collected' ? 'bg-rose-50/50' : ''}">
                 <td class="px-3 py-2 font-semibold text-slate-800">Q${q.quarter} ${q.period_year}</td>
                 <td class="px-3 py-2 text-right">${formatKES(q.total)}</td>
-                <td class="px-3 py-2 text-right">${q.quota === null ? '—' : formatKES(q.quota)}</td>
                 <td class="px-3 py-2">${badge(q.status)}</td>
-            </tr>`).join('') || '<tr><td colspan="4" class="px-3 py-4 text-center text-slate-400">No quarterly reports yet.</td></tr>';
+            </tr>`).join('') || '<tr><td colspan="3" class="px-3 py-4 text-center text-slate-400">No quarterly reports yet.</td></tr>';
     } catch (err) {
         document.getElementById('monitor-kpis').innerHTML = `<p class="text-xs text-rose-700">${esc(err.message)}</p>`;
     }
