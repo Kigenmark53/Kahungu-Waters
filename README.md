@@ -26,6 +26,7 @@ A deployment-ready utility billing, water telemetry, and financial management pl
   - **Database upgrades**: on startup the server adds any column that `schema.sql` defines but an older database is missing (the sync is logged when a statement is skipped).
 - **Sessions & Users**:
   - Every signed-in user has a **Sign out** option; signing out ends the session on the server, so the token stops working on every device.
+  - Closing the browser tab ends the sign-in (the token is kept in `sessionStorage`). Signing in always opens the Overview.
   - Super Admins can add, edit and remove users, and sign any other user out from the Users page.
 - **Deployment Ready**:
   - Production runs on **Vercel** (`vercel.json` + `api/index.js`) with **Neon PostgreSQL** as the only database. The app refuses to start in production without `DATABASE_URL`.
