@@ -21,6 +21,8 @@ A deployment-ready utility billing, water telemetry, and financial management pl
   - **`admin` (Admin)**: Can **add** and **edit** operational and financial data (customers, meters, meter readings, invoice payments, transactions, spreadsheet imports). Cannot delete, override/manipulate locked data, manage users, or view system logs.
   - **`user` (User)**: **Read-only** access to view dashboards, graphs, financial ledger, customers, meters, and invoices.
   - **Invoice PDFs**: `GET /api/invoices/:id/pdf` (and the **PDF** button in Invoices & Billing) produces a one-page invoice with the customer, meter readings, tariff tiers, and amount due. Available to `super_admin` and `admin` only. Each download is recorded in the audit log.
+  - **Where to find things**: invoices are generated from Customers & Meters (*Record Meter Reading*) or the **+ Generate invoice** button on Invoices & Billing. Gauge photos are taken with **Photo** on a meter in Customers & Meters, or **Capture** in Meter Reconciliation.
+  - **Database upgrades**: on startup the server adds any column that `schema.sql` defines but an older database is missing (the sync is logged when a statement is skipped).
 - **Sessions & Users**:
   - Every signed-in user has a **Sign out** option; signing out ends the session on the server, so the token stops working on every device.
   - Super Admins can add, edit and remove users, and sign any other user out from the Users page.
