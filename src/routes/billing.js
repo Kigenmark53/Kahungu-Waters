@@ -2,37 +2,13 @@ const express = require('express');
 const db = require('../config/db');
 const { authenticateToken, authorizeRoles } = require('../middleware/auth');
 const { logAuditEvent } = require('../middleware/auditLogger');
+const { tariffBreakdown } = require('../../lib/tariff');
+const { buildInvoicePdf } = require('../../lib/invoice-pdf');
 
 const router = express.Router();
 
 function calculateWaterTariff(consumption) {
-    const standingCharge = 200;
-    let consumptionCost = 0;
-    let remainingUnits = consumption;
-
-    if (remainingUnits > 10) {
-        consumptionCost += 10 * 45;
-        remainingUnits -= 10;
-    } else {
-        consumptionCost += remainingUnits * 45;
-        remainingUnits = 0;
-    }
-
-    if (remainingUnits > 0) {
-        if (remainingUnits > 20) {
-            consumptionCost += 20 * 65;
-            remainingUnits -= 20;
-        } else {
-            consumptionCost += remainingUnits * 65;
-            remainingUnits = 0;
-        }
-    }
-
-    if (remainingUnits > 0) {
-        consumptionCost += remainingUnits * 85;
-    }
-
-    return Math.round((consumptionCost + standingCharge) * 100) / 100;
+    return tariffBreakdown(consumption).total;
 }
 
 async function listInvoicesHandler(req, res) {
@@ -307,6 +283,47 @@ router.patch('/invoices/:id/status', authenticateToken, authorizeRoles('super_ad
         });
 
         res.json(updated.rows[0]);
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// PDF invoice for one customer invoice. Super admins and admins only.
+router.get('/invoices/:id/pdf', authenticateToken, authorizeRoles('super_admin', 'admin'), async (req, res) => {
+    const id = parseInt(req.params.id, 10);
+    if (!Number.isInteger(id) || id <= 0) {
+        return res.status(400).json({ error: 'Invalid invoice id.' });
+    }
+    try {
+        const result = await db.query(
+            `SELECT i.*, c.full_name, c.phone, c.account_number, c.location, m.meter_number
+             FROM invoices i
+             LEFT JOIN customers c ON i.customer_id = c.customer_id
+             LEFT JOIN meters m ON i.meter_id = m.meter_id
+             WHERE i.invoice_id = $1`,
+            [id]
+        );
+        if (result.rows.length === 0) {
+            return res.status(404).json({ error: 'Invoice not found.' });
+        }
+
+        const pdf = buildInvoicePdf(result.rows[0]);
+
+        await logAuditEvent({
+            req,
+            action: 'INVOICE_PDF',
+            entityType: 'invoice',
+            entityId: id,
+            details: { amount_due: result.rows[0].amount_due, status: result.rows[0].status }
+        });
+
+        res.set({
+            'Content-Type': 'application/pdf',
+            'Content-Disposition': `attachment; filename="invoice-${id}.pdf"`,
+            'Content-Length': pdf.length,
+            'Cache-Control': 'no-store'
+        });
+        res.send(pdf);
     } catch (err) {
         res.status(500).json({ error: err.message });
     }

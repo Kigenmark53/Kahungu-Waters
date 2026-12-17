@@ -1339,6 +1339,29 @@ document.getElementById('reading-form').addEventListener('submit', async (e) => 
 // VIEW 4: INVOICES & PAYMENT SETTLEMENT
 // =========================================================================
 
+// Downloads the PDF invoice. Requires an admin or super admin session.
+async function downloadInvoicePdf(invoiceId) {
+    try {
+        const res = await fetch(`/api/invoices/${invoiceId}/pdf`, {
+            headers: { Authorization: `Bearer ${state.token}` }
+        });
+        if (!res.ok) {
+            const data = await res.json().catch(() => ({}));
+            throw new Error(data.error || `Could not create the PDF (${res.status}).`);
+        }
+        const url = URL.createObjectURL(await res.blob());
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `invoice-${invoiceId}.pdf`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) {
+        showToast(err.message, 'error');
+    }
+}
+
 async function loadInvoices() {
     const status = document.getElementById('inv-filter-status')?.value || 'All';
     const search = document.getElementById('inv-search')?.value.trim() || '';
@@ -1383,6 +1406,7 @@ async function loadInvoices() {
                     <td class="px-3 sm:px-4 py-3 text-right font-mono-code font-bold tabular-nums whitespace-nowrap">${esc(formatKES(inv.amount_due))}</td>
                     <td class="px-3 sm:px-4 py-3"><span class="px-2 py-0.5 rounded-full text-[11px] font-semibold border ${statusPill}">${esc(inv.status)}</span></td>
                     <td class="px-3 sm:px-4 py-3 text-right space-x-2 whitespace-nowrap">
+                        ${canAdd ? `<button onclick="downloadInvoicePdf(${inv.invoice_id})" class="text-sky-700 hover:text-sky-900 font-semibold text-xs">PDF</button>` : ''}
                         ${canAdd && inv.status === 'Unpaid' ? `<button onclick="openPayInvoiceModal(${inv.invoice_id}, ${inv.amount_due})" class="text-emerald-600 hover:text-emerald-800 font-semibold text-xs">Pay</button>` : ''}
                         ${canManipulate ? `<button onclick="openOverrideInvoiceModal(${inv.invoice_id}, '${esc(inv.status)}')" class="text-purple-600 hover:text-purple-800 font-semibold text-xs">Override</button>` : ''}
                         ${canDelete ? `<button onclick="deleteInvoice(${inv.invoice_id})" class="text-rose-600 hover:text-rose-800 font-semibold text-xs">Delete</button>` : ''}
