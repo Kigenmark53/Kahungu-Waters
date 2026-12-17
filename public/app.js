@@ -428,13 +428,6 @@ function renderCashflowChart(series) {
                     borderRadius: 3
                 },
                 {
-                    label: 'New Connections',
-                    data: series.map((s) => s.newConnections),
-                    backgroundColor: 'rgba(16, 185, 129, 0.85)',
-                    stack: 'inflow',
-                    borderRadius: 3
-                },
-                {
                     label: 'Direct Sales',
                     data: series.map((s) => s.directSales),
                     backgroundColor: 'rgba(245, 158, 11, 0.85)',
@@ -508,12 +501,6 @@ function renderQuarterlyChart(quarters) {
                     label: 'Meter Payments',
                     data: quarters.map((q) => q.meterPayments),
                     backgroundColor: '#0284c7',
-                    stack: 'q'
-                },
-                {
-                    label: 'New Connections',
-                    data: quarters.map((q) => q.newConnections),
-                    backgroundColor: '#10b981',
                     stack: 'q'
                 },
                 {

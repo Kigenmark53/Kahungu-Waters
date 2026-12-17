@@ -4,6 +4,10 @@ const XLSX = require('xlsx');
 const db = require('../config/db');
 const { authenticateToken, authorizeRoles } = require('../middleware/auth');
 const { logAuditEvent } = require('../middleware/auditLogger');
+const { streamType } = require('../../lib/revenue');
+
+// New connections are an expense, whatever type was sent with the row.
+const forceNewConnectionType = (category, type) => (String(category || '').trim() === 'New Connections' ? 'expense' : type);
 
 const router = express.Router();
 
@@ -199,7 +203,7 @@ function mapAndValidateMatrixRows(rawRows, matrixInfo, userRole) {
                 validRows.push({
                     rowNumber,
                     transaction_date: parsedDate,
-                    type: 'income',
+                    type: streamType(s.category),
                     category: s.category,
                     description: `${s.category} monthly collections (${monthVal} ${ym.slice(0, 4)})`,
                     amount: amt,
@@ -266,7 +270,7 @@ function mapAndValidateRows(rawRows, mapping, userRole, headers = []) {
             validRows.push({
                 rowNumber,
                 transaction_date: parsedDate,
-                type: parsedType,
+                type: forceNewConnectionType(rawCategory, parsedType),
                 category: String(rawCategory || (parsedType === 'income' ? 'Meter Payments' : 'Operations')).trim(),
                 description,
                 amount: Math.abs(parsedAmount),
@@ -345,7 +349,7 @@ router.get('/analytics', authenticateToken, authorizeRoles('super_admin', 'admin
                     COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0)::numeric(14,2) AS total_income,
                     COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0)::numeric(14,2) AS total_expense,
                     COALESCE(SUM(CASE WHEN type = 'income' AND category IN ('Meter Payments', 'Water Billing') THEN amount ELSE 0 END), 0)::numeric(14,2) AS meter_payments_total,
-                    COALESCE(SUM(CASE WHEN type = 'income' AND category = 'New Connections' THEN amount ELSE 0 END), 0)::numeric(14,2) AS new_connections_total,
+                    COALESCE(SUM(CASE WHEN type = 'expense' AND category = 'New Connections' THEN amount ELSE 0 END), 0)::numeric(14,2) AS new_connections_total,
                     COALESCE(SUM(CASE WHEN type = 'income' AND category = 'Direct Sales' THEN amount ELSE 0 END), 0)::numeric(14,2) AS direct_sales_total,
                     COUNT(*)::int AS transaction_count
                 FROM financial_transactions ${yearWhere}`,
@@ -357,7 +361,7 @@ router.get('/analytics', authenticateToken, authorizeRoles('super_admin', 'admin
                     COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0)::numeric(14,2) AS income,
                     COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0)::numeric(14,2) AS expense,
                     COALESCE(SUM(CASE WHEN type = 'income' AND category IN ('Meter Payments', 'Water Billing') THEN amount ELSE 0 END), 0)::numeric(14,2) AS meter_payments,
-                    COALESCE(SUM(CASE WHEN type = 'income' AND category = 'New Connections' THEN amount ELSE 0 END), 0)::numeric(14,2) AS new_connections,
+                    COALESCE(SUM(CASE WHEN type = 'expense' AND category = 'New Connections' THEN amount ELSE 0 END), 0)::numeric(14,2) AS new_connections,
                     COALESCE(SUM(CASE WHEN type = 'income' AND category = 'Direct Sales' THEN amount ELSE 0 END), 0)::numeric(14,2) AS direct_sales
                  FROM financial_transactions ${yearWhere}
                  GROUP BY DATE_TRUNC('month', transaction_date)
@@ -368,7 +372,7 @@ router.get('/analytics', authenticateToken, authorizeRoles('super_admin', 'admin
                 SELECT
                     EXTRACT(YEAR FROM transaction_date)::int AS year,
                     COALESCE(SUM(CASE WHEN type = 'income' AND category = 'Direct Sales' THEN amount ELSE 0 END), 0)::numeric(14,2) AS direct_sales,
-                    COALESCE(SUM(CASE WHEN type = 'income' AND category = 'New Connections' THEN amount ELSE 0 END), 0)::numeric(14,2) AS new_connections,
+                    COALESCE(SUM(CASE WHEN type = 'expense' AND category = 'New Connections' THEN amount ELSE 0 END), 0)::numeric(14,2) AS new_connections,
                     COALESCE(SUM(CASE WHEN type = 'income' AND category IN ('Meter Payments', 'Water Billing') THEN amount ELSE 0 END), 0)::numeric(14,2) AS meter_payments,
                     COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0)::numeric(14,2) AS total_income,
                     COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0)::numeric(14,2) AS total_expense
@@ -381,7 +385,7 @@ router.get('/analytics', authenticateToken, authorizeRoles('super_admin', 'admin
                     EXTRACT(YEAR FROM transaction_date)::int AS yr,
                     EXTRACT(QUARTER FROM transaction_date)::int AS qtr,
                     COALESCE(SUM(CASE WHEN type = 'income' AND category = 'Direct Sales' THEN amount ELSE 0 END), 0)::numeric(14,2) AS direct_sales,
-                    COALESCE(SUM(CASE WHEN type = 'income' AND category = 'New Connections' THEN amount ELSE 0 END), 0)::numeric(14,2) AS new_connections,
+                    COALESCE(SUM(CASE WHEN type = 'expense' AND category = 'New Connections' THEN amount ELSE 0 END), 0)::numeric(14,2) AS new_connections,
                     COALESCE(SUM(CASE WHEN type = 'income' AND category IN ('Meter Payments', 'Water Billing') THEN amount ELSE 0 END), 0)::numeric(14,2) AS meter_payments,
                     COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0)::numeric(14,2) AS total_income
                  FROM financial_transactions ${yearWhere}
@@ -457,11 +461,10 @@ router.get('/analytics', authenticateToken, authorizeRoles('super_admin', 'admin
         const meterPayTotal = parseFloat(kpi.meter_payments_total);
         const newConnTotal = parseFloat(kpi.new_connections_total);
         const directSalesTotal = parseFloat(kpi.direct_sales_total);
-        const otherIncomeTotal = Math.max(0, Math.round((totalIncome - (meterPayTotal + newConnTotal + directSalesTotal)) * 100) / 100);
+        const otherIncomeTotal = Math.max(0, Math.round((totalIncome - (meterPayTotal + directSalesTotal)) * 100) / 100);
 
         const revenueMix = [
             { stream: 'Meter Payments', total: meterPayTotal, share: totalIncome > 0 ? Math.round((meterPayTotal / totalIncome) * 1000) / 10 : 0 },
-            { stream: 'New Connections', total: newConnTotal, share: totalIncome > 0 ? Math.round((newConnTotal / totalIncome) * 1000) / 10 : 0 },
             { stream: 'Direct Sales', total: directSalesTotal, share: totalIncome > 0 ? Math.round((directSalesTotal / totalIncome) * 1000) / 10 : 0 }
         ];
         if (otherIncomeTotal > 0) {
@@ -537,7 +540,7 @@ router.post('/transactions', authenticateToken, authorizeRoles('super_admin', 'a
         status
     } = req.body || {};
 
-    const normalizedType = normalizeTransactionType(type);
+    const normalizedType = forceNewConnectionType(category, normalizeTransactionType(type));
     const parsedAmount = parseAmount(amount);
     if (!normalizedType || !category || !description || parsedAmount === null || parsedAmount <= 0) {
         return res.status(400).json({ error: 'Valid type (income/expense), category, description, and positive amount are required.' });
@@ -618,7 +621,7 @@ router.put('/transactions/:id', authenticateToken, authorizeRoles('super_admin',
             });
         }
 
-        const nextType = type ? normalizeTransactionType(type) : existing.type;
+        const nextType = forceNewConnectionType(category || existing.category, type ? normalizeTransactionType(type) : existing.type);
         const nextAmount = amount !== undefined ? parseAmount(amount) : parseFloat(existing.amount);
         if (!nextType || nextAmount === null || nextAmount <= 0) {
             return res.status(400).json({ error: 'Invalid transaction type or amount.' });

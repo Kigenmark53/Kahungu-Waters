@@ -23,8 +23,7 @@ SELECT 'financial_transactions' AS table_name,
        MAX(EXTRACT(YEAR FROM transaction_date))::int AS max_year_before,
        COUNT(*) AS rows_to_move
 FROM financial_transactions
-WHERE type = 'income'
-  AND category IN ('Direct Sales', 'New Connections', 'Meter Payments')
+WHERE ((type = 'income' AND category IN ('Direct Sales', 'Meter Payments')) OR (type = 'expense' AND category = 'New Connections'))
   AND reference_code ~ '^(DIR|CON|MTR)-[0-9]{4}-[0-9]{2}$'
 UNION ALL
 SELECT 'quarterly_reports', MIN(period_year)::int, MAX(period_year)::int, COUNT(*)
@@ -38,8 +37,7 @@ DECLARE dups INT;
 BEGIN
   SELECT COUNT(*) INTO dups FROM (
     SELECT category, reference_code FROM financial_transactions
-    WHERE type = 'income'
-      AND category IN ('Direct Sales', 'New Connections', 'Meter Payments')
+    WHERE ((type = 'income' AND category IN ('Direct Sales', 'Meter Payments')) OR (type = 'expense' AND category = 'New Connections'))
       AND reference_code ~ '^(DIR|CON|MTR)-[0-9]{4}-[0-9]{2}$'
     GROUP BY category, reference_code HAVING COUNT(*) > 1
   ) d;
@@ -62,8 +60,7 @@ SET transaction_date = transaction_date - INTERVAL '1 year',
       ELSE description
     END,
     updated_at = CURRENT_TIMESTAMP
-WHERE type = 'income'
-  AND category IN ('Direct Sales', 'New Connections', 'Meter Payments')
+WHERE ((type = 'income' AND category IN ('Direct Sales', 'Meter Payments')) OR (type = 'expense' AND category = 'New Connections'))
   AND reference_code ~ '^(DIR|CON|MTR)-[0-9]{4}-[0-9]{2}$';
 
 -- 4. Move the quarterly totals back one year. Two steps, because the
@@ -74,7 +71,7 @@ UPDATE quarterly_reports SET period_year = -period_year - 1;
 -- 5. Check the result: the range should now be 2023-2026.
 SELECT EXTRACT(YEAR FROM transaction_date)::int AS year, COUNT(*) AS rows
 FROM financial_transactions
-WHERE type = 'income' AND category IN ('Direct Sales', 'New Connections', 'Meter Payments')
+WHERE ((type = 'income' AND category IN ('Direct Sales', 'Meter Payments')) OR (type = 'expense' AND category = 'New Connections'))
 GROUP BY 1 ORDER BY 1;
 
 -- Review the output above. Use COMMIT to keep the change, or ROLLBACK to undo it.

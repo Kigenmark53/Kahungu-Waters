@@ -281,7 +281,17 @@ test('Finance starts without demo data: analytics only reflect entries made in t
     assert.equal(previewRes.status, 200);
     assert.equal(previewRes.data.detectedFormat, 'kahungu_monthly_matrix');
     assert.equal(previewRes.data.validCount, 5); // 3 streams for Sep + 2 non-zero streams for Oct
-    assert.equal(previewRes.data.totalIncome, 196700);
+    // New Connections (8,000) are an expense, so they are not in income.
+    assert.equal(previewRes.data.totalIncome, 188700);
+    assert.equal(previewRes.data.totalExpense, 8000);
+
+    // A manual entry for New Connections is stored as an expense even if sent as income.
+    const manual = await req('/api/finance/transactions', {
+        method: 'POST', token: tokens.admin,
+        body: { type: 'income', category: 'New Connections', description: 'Connection fee test', amount: 1500, transactionDate: '2026-09-15' }
+    });
+    assert.equal(manual.status, 201);
+    assert.equal(manual.data.type, 'expense');
 });
 
 test('Super Admin can inspect System Audit Logs including RBAC security events', async () => {
