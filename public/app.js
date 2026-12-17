@@ -2,8 +2,12 @@
  * Kahungu Water Supplies — Unified Responsive SPA Console
  * ========================================================================= */
 
+// The session token lives in sessionStorage, so it is cleared when the tab closes and
+// the user must sign in again. Older builds stored it in localStorage; drop that copy.
+localStorage.removeItem('kahungu_token');
+
 const state = {
-    token: localStorage.getItem('kahungu_token') || null,
+    token: sessionStorage.getItem('kahungu_token') || null,
     user: null,
     permissions: {
         canView: true,
@@ -122,7 +126,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             enterApp(me.user, me.permissions);
             return;
         } catch {
-            localStorage.removeItem('kahungu_token');
+            sessionStorage.removeItem('kahungu_token');
             state.token = null;
         }
     }
@@ -169,7 +173,7 @@ document.getElementById('login-form').addEventListener('submit', async (e) => {
             body: JSON.stringify({ username, password })
         });
         state.token = res.token;
-        localStorage.setItem('kahungu_token', res.token);
+        sessionStorage.setItem('kahungu_token', res.token);
 
         const me = await apiFetch('/api/auth/me');
         enterApp(me.user, me.permissions);
@@ -214,7 +218,7 @@ function handleLogout(notify = true) {
     }
     state.token = null;
     state.user = null;
-    localStorage.removeItem('kahungu_token');
+    sessionStorage.removeItem('kahungu_token');
     document.getElementById('app-shell').classList.add('hidden');
     document.getElementById('auth-gate').classList.remove('hidden');
     document.getElementById('login-form').reset();
