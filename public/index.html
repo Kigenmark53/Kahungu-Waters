@@ -252,6 +252,75 @@
                         </div>
                     </div>
 
+                    <!-- Monthly & quarterly figures (from the finance ledger) -->
+                    <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-4">
+                        <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+                            <div>
+                                <h3 class="text-sm font-bold text-slate-900">Monthly &amp; quarterly figures</h3>
+                                <p class="text-xs text-slate-500 mt-0.5">Revenue = direct sales + meter payments. New connections are an expense and are shown separately.</p>
+                            </div>
+                            <div class="flex flex-wrap items-center gap-2">
+                                <select id="fin-ov-year" onchange="loadFinanceOverview()" class="text-xs font-semibold bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 outline-none">
+                                    <option value="all" selected>All Years</option>
+                                    <option value="2023">2023</option>
+                                    <option value="2024">2024</option>
+                                    <option value="2025">2025</option>
+                                    <option value="2026">2026</option>
+                                </select>
+                                <div class="inline-flex rounded-xl border border-slate-200 overflow-hidden text-xs font-semibold">
+                                    <button type="button" id="fin-ov-mode-monthly" onclick="setFinanceOverviewMode('monthly')" class="px-3 py-2 bg-sky-600 text-white transition">Monthly</button>
+                                    <button type="button" id="fin-ov-mode-quarterly" onclick="setFinanceOverviewMode('quarterly')" class="px-3 py-2 bg-white text-slate-600 hover:bg-slate-50 transition">Quarterly</button>
+                                </div>
+                                <button type="button" data-perm="add" onclick="openMonthlyImport()" class="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition">Import Excel</button>
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                            <div class="rounded-xl border border-slate-100 p-3"><div class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Total Revenue</div><div id="fin-ov-total" class="text-base sm:text-xl font-extrabold text-slate-900 mt-1 tabular-nums">KES 0</div></div>
+                            <div class="rounded-xl border border-slate-100 p-3"><div class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Meter Payments</div><div id="fin-ov-meter" class="text-base sm:text-xl font-extrabold text-slate-900 mt-1 tabular-nums">KES 0</div></div>
+                            <div class="rounded-xl border border-slate-100 p-3"><div class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Direct Sales</div><div id="fin-ov-direct" class="text-base sm:text-xl font-extrabold text-slate-900 mt-1 tabular-nums">KES 0</div></div>
+                            <div class="rounded-xl border border-slate-100 p-3"><div class="text-[10px] font-bold uppercase tracking-wider text-slate-500">New Connections (expense)</div><div id="fin-ov-new" class="text-base sm:text-xl font-extrabold text-slate-900 mt-1 tabular-nums">KES 0</div></div>
+                        </div>
+                        <div class="overflow-x-auto border border-slate-100 rounded-xl">
+                            <table class="w-full text-xs">
+                                <thead class="bg-slate-50 text-slate-500 uppercase text-[10px] tracking-wider">
+                                    <tr>
+                                        <th class="text-left px-3 py-2" id="fin-ov-label-head">Month</th>
+                                        <th class="text-right px-3 py-2">Direct Sales (KES)</th>
+                                        <th class="text-right px-3 py-2">New Connections (KES)</th>
+                                        <th class="text-right px-3 py-2">Meter Payments (KES)</th>
+                                        <th class="text-right px-3 py-2">Total Revenue (KES)</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="fin-ov-table" class="divide-y divide-slate-100 tabular-nums"></tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- Monthly Excel import: preview before confirming -->
+                    <div id="monthly-import-modal" class="fixed inset-0 bg-slate-950/60 backdrop-blur-xs items-end sm:items-center justify-center p-0 sm:p-4 z-[105] hidden">
+                        <div class="bg-white w-full sm:max-w-2xl rounded-t-2xl sm:rounded-2xl shadow-xl p-5 space-y-4 max-h-[90vh] overflow-y-auto">
+                            <div class="flex items-center justify-between">
+                                <h3 class="text-sm font-bold text-slate-900">Import monthly figures (Excel)</h3>
+                                <button type="button" onclick="closeMonthlyImport()" class="text-slate-400 hover:text-slate-700 text-lg leading-none">&times;</button>
+                            </div>
+                            <p class="text-xs text-slate-500">Reads Year, Month, Direct sales, New connections and Meter payment columns. Year is filled down from the row where it appears. Blank amounts count as 0. Rows with no numbers are skipped. Re-importing a month overwrites it.</p>
+                            <input type="file" id="monthly-import-file" accept=".xlsx,.xls,.csv" onchange="previewMonthlyFile(this.files[0])" class="text-xs">
+                            <div id="monthly-import-status" class="text-xs text-slate-600"></div>
+                            <div id="monthly-import-preview" class="overflow-x-auto border border-slate-100 rounded-xl hidden">
+                                <table class="w-full text-xs">
+                                    <thead class="bg-slate-50 text-slate-500 uppercase text-[10px] tracking-wider">
+                                        <tr><th class="text-left px-3 py-2">Year</th><th class="text-left px-3 py-2">Month</th><th class="text-right px-3 py-2">Direct Sales (KES)</th><th class="text-right px-3 py-2">New Connections (KES)</th><th class="text-right px-3 py-2">Meter Payments (KES)</th></tr>
+                                    </thead>
+                                    <tbody id="monthly-import-preview-body" class="divide-y divide-slate-100 tabular-nums"></tbody>
+                                </table>
+                            </div>
+                            <div class="flex justify-end gap-2">
+                                <button type="button" onclick="closeMonthlyImport()" class="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700">Cancel</button>
+                                <button type="button" id="monthly-import-confirm" onclick="confirmMonthlyImport()" disabled class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white text-xs font-semibold">Confirm Import</button>
+                            </div>
+                        </div>
+                    </div>
+
                     <!-- Active Leak Radar Alert Strip (shown dynamically when leaks > 0) -->
                     <div id="overview-leak-banner" class="hidden bg-rose-50 border border-rose-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                         <div class="flex items-start sm:items-center gap-3">
@@ -995,6 +1064,7 @@
         </div>
     </div>
 
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
     <script src="/app.js"></script>
 </body>
 </html>

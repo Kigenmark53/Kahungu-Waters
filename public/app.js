@@ -339,6 +339,7 @@ function refreshCurrentView() {
     switch (state.currentView) {
         case 'overview':
             loadFinanceAnalytics();
+            loadFinanceOverview();
             break;
         case 'finance':
             loadFinanceTransactions();
@@ -1698,6 +1699,174 @@ document.getElementById('generic-modal-form').addEventListener('submit', async (
     }
 });
 
+
+
+// =========================================================================
+// OVERVIEW: MONTHLY & QUARTERLY FIGURES + EXCEL IMPORT
+// =========================================================================
+
+const finOverview = { mode: 'monthly', data: null, parsed: null };
+const MONTH_LOOKUP = { january: 1, jan: 1, february: 2, feb: 2, march: 3, mar: 3, april: 4, apr: 4, may: 5, june: 6, jun: 6, july: 7, jul: 7, august: 8, aug: 8, september: 9, sep: 9, sept: 9, october: 10, oct: 10, november: 11, nov: 11, december: 12, dec: 12 };
+const MONTH_NAMES_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function setFinanceOverviewMode(mode) {
+    finOverview.mode = mode;
+    document.getElementById('fin-ov-mode-monthly').className = mode === 'monthly' ? 'px-3 py-2 bg-sky-600 text-white transition' : 'px-3 py-2 bg-white text-slate-600 hover:bg-slate-50 transition';
+    document.getElementById('fin-ov-mode-quarterly').className = mode === 'quarterly' ? 'px-3 py-2 bg-sky-600 text-white transition' : 'px-3 py-2 bg-white text-slate-600 hover:bg-slate-50 transition';
+    renderFinanceOverview();
+}
+
+// Zero and missing values are shown softly, so real dips stand out from missing data.
+function finCell(v) {
+    if (v === null || v === undefined) return '<span class="text-gray-400">—</span>';
+    if (Number(v) === 0) return '<span class="text-gray-400">0</span>';
+    return `<span class="text-slate-700">${Number(v).toLocaleString()}</span>`;
+}
+
+function renderFinanceOverview() {
+    const d = finOverview.data;
+    if (!d) return;
+    const k = d.kpis;
+    const kes = (v) => `KES ${Number(v || 0).toLocaleString()}`;
+    document.getElementById('fin-ov-total').textContent = kes(k.grand_total);
+    document.getElementById('fin-ov-meter').textContent = kes(k.meter_payment_total);
+    document.getElementById('fin-ov-direct').textContent = kes(k.direct_sales_total);
+    document.getElementById('fin-ov-new').textContent = kes(k.new_connections_total);
+
+    const multiYear = d.year === 'all';
+    const body = document.getElementById('fin-ov-table');
+    const rows = finOverview.mode === 'monthly' ? d.monthly : d.quarterly;
+    document.getElementById('fin-ov-label-head').textContent = finOverview.mode === 'monthly' ? 'Month' : 'Quarter';
+    if (!rows.length) {
+        body.innerHTML = '<tr><td colspan="5" class="px-3 py-4 text-center text-slate-400">No figures yet. Import the monthly Excel file to fill this in.</td></tr>';
+        return;
+    }
+    body.innerHTML = rows.map((r) => {
+        const label = finOverview.mode === 'monthly'
+            ? `${MONTH_NAMES_SHORT[r.month_num - 1]}${multiYear ? ' ' + r.year : ''}`
+            : `Q${r.quarter}${multiYear ? ' ' + r.year : ''}`;
+        return `<tr>
+            <td class="px-3 py-2 font-semibold text-slate-800 whitespace-nowrap">${esc(label)}</td>
+            <td class="px-3 py-2 text-right whitespace-nowrap">${finCell(r.direct_sales)}</td>
+            <td class="px-3 py-2 text-right whitespace-nowrap">${finCell(r.new_connections)}</td>
+            <td class="px-3 py-2 text-right whitespace-nowrap">${finCell(r.meter_payment)}</td>
+            <td class="px-3 py-2 text-right whitespace-nowrap font-bold text-slate-900">${finCell(r.total_revenue)}</td>
+        </tr>`;
+    }).join('');
+}
+
+async function loadFinanceOverview() {
+    const sel = document.getElementById('fin-ov-year');
+    if (!sel) return;
+    try {
+        finOverview.data = await apiFetch(`/api/finance/overview?year=${encodeURIComponent(sel.value)}`);
+        renderFinanceOverview();
+    } catch (err) {
+        document.getElementById('fin-ov-table').innerHTML = `<tr><td colspan="5" class="px-3 py-4 text-center text-rose-700">${esc(err.message)}</td></tr>`;
+    }
+}
+
+function openMonthlyImport() {
+    finOverview.parsed = null;
+    document.getElementById('monthly-import-file').value = '';
+    document.getElementById('monthly-import-status').textContent = '';
+    document.getElementById('monthly-import-preview').classList.add('hidden');
+    document.getElementById('monthly-import-preview-body').innerHTML = '';
+    document.getElementById('monthly-import-confirm').disabled = true;
+    const modal = document.getElementById('monthly-import-modal');
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+}
+
+function closeMonthlyImport() {
+    const modal = document.getElementById('monthly-import-modal');
+    modal.classList.add('hidden');
+    modal.classList.remove('flex');
+}
+
+// Turns a cell into a number: blank -> 0, commas and KES stripped. Returns NaN for text.
+function finNumber(v) {
+    if (v === null || v === undefined || String(v).trim() === '') return 0;
+    return Number(String(v).replace(/[,\sKES]/gi, ''));
+}
+
+// Reads the first sheet, finds the header row and the columns by name, fills the year down,
+// and returns clean rows: { year, month_num, month_name, direct_sales, new_connections, meter_payment }.
+function parseMonthlyRows(aoa) {
+    const norm = (v) => String(v ?? '').trim().toLowerCase();
+    const headerIdx = aoa.findIndex((row) => row.some((c) => norm(c) === 'month') && row.some((c) => /direct/.test(norm(c))));
+    if (headerIdx < 0) throw new Error('No header row found. Expected columns named Year, Month, Direct sales, New connections and Meter payment.');
+    const header = aoa[headerIdx].map(norm);
+    const col = (test) => header.findIndex((h) => test(h));
+    const cYear = col((h) => h === 'year');
+    const cMonth = col((h) => h === 'month');
+    const cDirect = col((h) => h.includes('direct'));
+    const cNew = col((h) => h.includes('connection'));
+    const cMeter = col((h) => h.includes('meter'));
+    if (cYear < 0) throw new Error('No Year column found.');
+
+    const rows = [];
+    const warnings = [];
+    let year = null;
+    for (const row of aoa.slice(headerIdx + 1)) {
+        if (!row || row.every((c) => String(c ?? '').trim() === '')) continue;
+        const y = finNumber(row[cYear]);
+        if (Number.isFinite(y) && y >= 2000 && y <= 2100) year = y;   // forward-fill the year
+        const monthText = String(row[cMonth] ?? '').trim().toLowerCase();
+        const monthNum = MONTH_LOOKUP[monthText];
+        const amounts = [row[cDirect], row[cNew], row[cMeter]].map(finNumber);
+        if ([row[cDirect], row[cNew], row[cMeter]].every((c) => String(c ?? '').trim() === '')) continue; // no numbers at all
+        if (!monthNum) { warnings.push(`Skipped "${row[cMonth]}": not a month name.`); continue; }
+        if (!year) { warnings.push(`Skipped ${row[cMonth]}: no year above it.`); continue; }
+        if (amounts.some((a) => !Number.isFinite(a) || a < 0)) { warnings.push(`Skipped ${row[cMonth]} ${year}: an amount is not a number.`); continue; }
+        rows.push({ year, month_num: monthNum, month_name: MONTH_NAMES_SHORT[monthNum - 1], direct_sales: amounts[0], new_connections: amounts[1], meter_payment: amounts[2] });
+    }
+    return { rows, warnings };
+}
+
+async function previewMonthlyFile(file) {
+    const status = document.getElementById('monthly-import-status');
+    const preview = document.getElementById('monthly-import-preview');
+    const confirmBtn = document.getElementById('monthly-import-confirm');
+    finOverview.parsed = null;
+    confirmBtn.disabled = true;
+    preview.classList.add('hidden');
+    if (!file) return;
+    if (typeof XLSX === 'undefined') { status.textContent = 'The Excel reader did not load. Check the connection and reload.'; return; }
+    try {
+        const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+        const aoa = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: null, raw: true });
+        const { rows, warnings } = parseMonthlyRows(aoa);
+        if (!rows.length) throw new Error('No rows with figures were found.');
+        finOverview.parsed = rows;
+        status.innerHTML = `<b>${rows.length}</b> month(s) ready. Showing the first 5.` + (warnings.length ? `<div class="text-amber-700 mt-1">${warnings.map(esc).join('<br>')}</div>` : '');
+        document.getElementById('monthly-import-preview-body').innerHTML = rows.slice(0, 5).map((r) => `<tr>
+            <td class="px-3 py-2">${r.year}</td><td class="px-3 py-2">${r.month_name}</td>
+            <td class="px-3 py-2 text-right">${r.direct_sales.toLocaleString()}</td>
+            <td class="px-3 py-2 text-right">${r.new_connections.toLocaleString()}</td>
+            <td class="px-3 py-2 text-right">${r.meter_payment.toLocaleString()}</td></tr>`).join('');
+        preview.classList.remove('hidden');
+        confirmBtn.disabled = false;
+    } catch (err) {
+        status.innerHTML = `<span class="text-rose-700">${esc(err.message)}</span>`;
+    }
+}
+
+async function confirmMonthlyImport() {
+    if (!finOverview.parsed) return;
+    const btn = document.getElementById('monthly-import-confirm');
+    btn.disabled = true;
+    try {
+        const res = await apiFetch('/api/finance/monthly-import', { method: 'POST', body: JSON.stringify({ rows: finOverview.parsed }) });
+        showToast(`Imported ${res.importedCount} month(s).`, 'success');
+        closeMonthlyImport();
+        loadFinanceOverview();
+        loadFinanceAnalytics();
+    } catch (err) {
+        showToast(err.message, 'error');
+        btn.disabled = false;
+    }
+}
 
 // =========================================================================
 // COLLECTION MONITOR (meter payments vs average, quarterly quota)
