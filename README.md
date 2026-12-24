@@ -26,6 +26,10 @@ A deployment-ready utility billing, water telemetry, and financial management pl
   - **Database upgrades**: on startup the server adds any column that `schema.sql` defines but an older database is missing (the sync is logged when a statement is skipped).
 - **Sessions & Users**:
   - Every signed-in user has a **Sign out** option; signing out ends the session on the server, so the token stops working on every device.
+- **Monthly & quarterly figures (Overview)**: year filter, Monthly / Quarterly toggle, four KPI cards and a table. Revenue = direct sales + meter payments; new connections are an expense and shown separately.
+  - `GET /api/finance/overview?year=2026|all` (all signed-in roles) returns `kpis`, `quarterly` and `monthly`.
+  - `POST /api/finance/monthly-import` (super admin, admin) takes `{ rows: [{ year, month_num, month_name, direct_sales, new_connections, meter_payment }] }`. Blank amounts count as 0, rows with no numbers are skipped, and months are overwritten on re-import. It uses its own path because `POST /api/finance/import` is the file upload.
+  - The Excel import button parses the workbook in the browser (SheetJS) and shows a 5-row preview before the POST.
   - Closing the browser tab ends the sign-in (the token is kept in `sessionStorage`). Signing in always opens the Overview.
   - Super Admins can add, edit and remove users, and sign any other user out from the Users page.
 - **Deployment Ready**:

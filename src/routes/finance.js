@@ -5,6 +5,7 @@ const db = require('../config/db');
 const { authenticateToken, authorizeRoles } = require('../middleware/auth');
 const { logAuditEvent } = require('../middleware/auditLogger');
 const { streamType } = require('../../lib/revenue');
+const { STREAMS, writeStream, loadMonthlyFromLedger } = require('../services/monthly-ledger');
 
 // New connections are an expense, whatever type was sent with the row.
 const forceNewConnectionType = (category, type) => (String(category || '').trim() === 'New Connections' ? 'expense' : type);
@@ -984,6 +985,139 @@ router.delete('/imports/:batchId', authenticateToken, authorizeRoles('super_admi
         });
 
         res.json({ status: 'Success', message: 'Import batch and its transactions rolled back.' });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// -------------------------------------------------------------------------
+// POST /api/finance/monthly-import  (JSON rows from the browser Excel parser)
+// Body: { rows: [{ year, month_num, month_name?, direct_sales, new_connections, meter_payment }] }
+// Blank or missing amounts count as 0. Rows with no numbers at all are skipped.
+// The POST /api/finance/import path is already the file upload, so this uses its own path.
+// -------------------------------------------------------------------------
+const toAmount = (v) => {
+    if (v === null || v === undefined || v === '') return 0;
+    const n = Number(String(v).replace(/[,\sKES]/gi, ''));
+    return Number.isFinite(n) ? n : NaN;
+};
+
+router.post('/monthly-import', authenticateToken, authorizeRoles('super_admin', 'admin'), async (req, res) => {
+    const rows = req.body && req.body.rows;
+    if (!Array.isArray(rows) || rows.length === 0) {
+        return res.status(400).json({ error: 'No valid financial rows provided.' });
+    }
+
+    const clean = [];
+    for (let i = 0; i < rows.length; i++) {
+        const r = rows[i] || {};
+        const year = parseInt(r.year, 10);
+        const month = parseInt(r.month_num, 10);
+        if (!(year >= 2000 && year <= 2100) || !(month >= 1 && month <= 12)) {
+            return res.status(400).json({ error: `Row ${i + 1}: year and month_num (1–12) are required.` });
+        }
+        const amounts = { direct_sales: toAmount(r.direct_sales), new_connections: toAmount(r.new_connections), meter_payment: toAmount(r.meter_payment) };
+        if (Object.values(amounts).some((v) => Number.isNaN(v) || v < 0)) {
+            return res.status(400).json({ error: `Row ${i + 1}: amounts must be numbers of zero or more.` });
+        }
+        if (Object.values(amounts).every((v) => v === 0) && !(r.direct_sales || r.new_connections || r.meter_payment)) continue;
+        clean.push({ period_year: year, period_month: month, ...amounts });
+    }
+    if (clean.length === 0) {
+        return res.status(400).json({ error: 'No rows with amounts to import.' });
+    }
+
+    const isSuper = req.user.role === 'super_admin';
+    const status = isSuper ? 'Reconciled' : 'Completed';
+    const counts = { inserted: 0, updated: 0, skippedReconciled: 0 };
+    let batchId = null, conn;
+    try {
+        conn = await db.connect();
+        await conn.query('BEGIN');
+        const batch = await conn.query(
+            `INSERT INTO import_batches (filename, row_count, total_income, total_expense, imported_by) VALUES ($1, $2, 0, 0, $3) RETURNING batch_id`,
+            ['monthly-import (browser)', clean.length, req.user.username]
+        );
+        batchId = batch.rows[0].batch_id;
+        const ctx = { batchId, username: req.user.username, role: req.user.role, status };
+        let income = 0;
+        for (const row of clean) {
+            for (const stream of STREAMS) {
+                const r = await writeStream(conn, row, stream, ctx);
+                if (r.action === 'inserted') { counts.inserted++; if (stream.type === 'income') income += r.amount; }
+                else if (r.action === 'updated') { counts.updated++; if (stream.type === 'income') income += r.amount; }
+                else if (r.action === 'skipped-reconciled') counts.skippedReconciled++;
+            }
+        }
+        await conn.query('UPDATE import_batches SET total_income = $1 WHERE batch_id = $2', [Math.round(income * 100) / 100, batchId]);
+        await conn.query('COMMIT');
+    } catch (err) {
+        try { if (conn) await conn.query('ROLLBACK'); } catch {}
+        return res.status(500).json({ error: err.message });
+    } finally {
+        if (conn) conn.release();
+    }
+
+    await logAuditEvent({
+        req, action: 'FINANCE_MONTHLY_IMPORT', entityType: 'import_batch', entityId: batchId,
+        details: { rows: clean.length, ...counts },
+    });
+    res.status(200).json({
+        status: 'Success', batchId, importedCount: clean.length, ...counts,
+        warnings: counts.skippedReconciled ? [`${counts.skippedReconciled} reconciled entr${counts.skippedReconciled === 1 ? 'y was' : 'ies were'} left unchanged. Only a super admin can overwrite reconciled figures.`] : [],
+    });
+});
+
+// -------------------------------------------------------------------------
+// GET /api/finance/overview?year=2026   (all signed-in roles)
+// Revenue = direct sales + meter payments. New connections are an expense,
+// so they are reported separately and not added to revenue.
+// -------------------------------------------------------------------------
+router.get('/overview', authenticateToken, authorizeRoles('super_admin', 'admin', 'user'), async (req, res) => {
+    const year = req.query.year && req.query.year !== 'all' ? parseInt(req.query.year, 10) : null;
+    if (req.query.year && req.query.year !== 'all' && !(year >= 2000 && year <= 2100)) {
+        return res.status(400).json({ error: 'year must be a year such as 2026, or omitted.' });
+    }
+    try {
+        const all = await loadMonthlyFromLedger();
+        const years = [...new Set(all.map((m) => m.period_year))].sort((a, b) => a - b);
+        const sum = (rows, key) => rows.reduce((t, r) => t + (Number(r[key]) || 0), 0);
+        const round = (n) => Math.round(n * 100) / 100;
+
+        const selected = all.filter((m) => !year || m.period_year === year).map((m) => {
+            const direct = m.direct_sales, meter = m.meter_payment;
+            const total = direct === null && meter === null ? null : round((direct || 0) + (meter || 0));
+            return {
+                year: m.period_year, month_num: m.period_month,
+                quarter: Math.ceil(m.period_month / 3),
+                direct_sales: direct, new_connections: m.new_connections, meter_payment: meter, total_revenue: total,
+            };
+        });
+
+        const byQuarter = new Map();
+        for (const m of selected) {
+            const key = `${m.year}-${m.quarter}`;
+            if (!byQuarter.has(key)) byQuarter.set(key, { year: m.year, quarter: m.quarter, direct_sales: 0, new_connections: 0, meter_payment: 0, total_revenue: 0 });
+            const q = byQuarter.get(key);
+            q.direct_sales = round(q.direct_sales + (m.direct_sales || 0));
+            q.new_connections = round(q.new_connections + (m.new_connections || 0));
+            q.meter_payment = round(q.meter_payment + (m.meter_payment || 0));
+            q.total_revenue = round(q.total_revenue + (m.total_revenue || 0));
+        }
+        const quarterly = [...byQuarter.values()].sort((a, b) => (a.year - b.year) || (a.quarter - b.quarter));
+
+        res.status(200).json({
+            year: year || 'all',
+            years,
+            kpis: {
+                direct_sales_total: round(sum(selected, 'direct_sales')),
+                new_connections_total: round(sum(selected, 'new_connections')),
+                meter_payment_total: round(sum(selected, 'meter_payment')),
+                grand_total: round(sum(selected, 'total_revenue')),
+            },
+            quarterly,
+            monthly: selected,
+        });
     } catch (err) {
         res.status(500).json({ error: err.message });
     }
